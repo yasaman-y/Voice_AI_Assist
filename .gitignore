@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.pyc
+.env
+logs/*.log
+.ipynb_checkpoints/
+notebooks/samples/*.mp3
+notebooks/samples/*.wav
+.pytest_cache/
+dist/
+*.egg-info/

@@ -1,0 +1,807 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>دستیار صوتی رزرو</title>
+  <style>
+    :root {
+      --bg: #0f1419;
+      --panel: #1a2332;
+      --border: #2d3a4f;
+      --text: #e8eef7;
+      --muted: #8b9cb3;
+      --accent: #3b82f6;
+      --user: #1e3a5f;
+      --bot: #1a2e1a;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: system-ui, "Segoe UI", Tahoma, sans-serif;
+      background: linear-gradient(160deg, #0f1419 0%, #152238 100%);
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 1rem;
+    }
+    .shell {
+      width: 100%;
+      max-width: 720px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      overflow: hidden;
+      box-shadow: 0 20px 50px rgba(0,0,0,.35);
+      display: flex;
+      flex-direction: column;
+      height: min(90vh, 820px);
+    }
+    header {
+      padding: 1rem 1.25rem;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      gap: .75rem;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .header-controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: .5rem .75rem;
+      align-items: center;
+    }
+    header h1 {
+      margin: 0;
+      font-size: 1.1rem;
+      font-weight: 600;
+    }
+  .provider {
+      display: flex;
+      align-items: center;
+      gap: .5rem;
+      font-size: .85rem;
+      color: var(--muted);
+    }
+    select, input, button {
+      font: inherit;
+    }
+    select {
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: .4rem .6rem;
+    }
+    #chat {
+      flex: 1;
+      overflow-y: auto;
+      padding: 1rem 1.25rem;
+      display: flex;
+      flex-direction: column;
+      gap: .75rem;
+    }
+    .msg {
+      max-width: 92%;
+      padding: .65rem .9rem;
+      border-radius: 12px;
+      line-height: 1.5;
+      font-size: .95rem;
+      white-space: pre-wrap;
+    }
+    .msg.user { align-self: flex-start; background: var(--user); }
+    .msg.bot { align-self: flex-end; background: var(--bot); border: 1px solid #2d4a2d; }
+    .msg .meta { font-size: .7rem; color: var(--muted); margin-bottom: .25rem; }
+    footer {
+      border-top: 1px solid var(--border);
+      padding: .75rem 1rem;
+      display: flex;
+      flex-direction: column;
+      gap: .5rem;
+    }
+    .row { display: flex; gap: .5rem; }
+    #input {
+      flex: 1;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      color: var(--text);
+      padding: .6rem .75rem;
+    }
+    button {
+      border: none;
+      border-radius: 10px;
+      padding: .55rem 1rem;
+      cursor: pointer;
+      background: var(--accent);
+      color: #fff;
+      font-weight: 500;
+    }
+    button:disabled { opacity: .45; cursor: not-allowed; }
+    button.secondary { background: #374151; }
+    button.recording { background: #dc2626; animation: pulse 1s infinite; }
+    @keyframes pulse { 50% { opacity: .7; } }
+    .hint { font-size: .75rem; color: var(--muted); text-align: center; }
+    audio { width: 100%; margin-top: .35rem; }
+    .voice-panel {
+      display: none;
+      flex-direction: column;
+      gap: .5rem;
+      padding: .6rem .75rem;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+    }
+    .voice-panel.active { display: flex; }
+    .viz-wrap {
+      width: 100%;
+      height: 56px;
+      border-radius: 8px;
+      background: #0a0e14;
+      border: 1px solid var(--border);
+      overflow: hidden;
+    }
+    #viz {
+      display: block;
+      width: 100%;
+      height: 56px;
+    }
+    .preview-row {
+      display: none;
+      flex-direction: column;
+      gap: .5rem;
+    }
+    .preview-row.active { display: flex; }
+    .preview-actions {
+      display: flex;
+      gap: .5rem;
+      flex-wrap: wrap;
+    }
+    .preview-actions button { flex: 1; min-width: 7rem; }
+    #voice-status.recording { color: #f87171; }
+    #voice-status.weak { color: #fbbf24; }
+    .mic-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: .5rem;
+      align-items: center;
+      font-size: .8rem;
+      color: var(--muted);
+    }
+  .mic-row select {
+      flex: 1;
+      min-width: 12rem;
+      max-width: 100%;
+    }
+    .mic-row button {
+      padding: .4rem .65rem;
+      font-size: .8rem;
+    }
+    #level-meter {
+      flex: 1;
+      min-width: 8rem;
+      height: 1.1rem;
+      accent-color: var(--accent);
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <header>
+      <h1>دستیار رزرو و فروش</h1>
+      <div class="header-controls">
+        <label class="provider">
+          سرویس:
+          <select id="provider">
+            <option value="openai">OpenAI</option>
+            <option value="groq">Groq</option>
+            <option value="gemini">Gemini</option>
+            <option value="nvidia">NVIDIA (Nemotron)</option>
+            <option value="openrouter">OpenRouter (رایگان)</option>
+            <option value="ollama">Ollama (محلی)</option>
+          </select>
+        </label>
+        <label class="provider">
+          مدل (سبک):
+          <select id="llm-model"></select>
+        </label>
+      </div>
+    </header>
+    <div id="chat"></div>
+    <footer>
+      <div class="row">
+        <input id="input" type="text" placeholder="پیام خود را بنویسید…" autocomplete="off" />
+        <button type="button" id="send">ارسال</button>
+        <button type="button" id="mic" class="secondary" title="ضبط صدا">🎤</button>
+      </div>
+      <div id="voice-panel" class="voice-panel active" aria-live="polite">
+        <div class="mic-row">
+          <label class="provider" style="flex:1;min-width:14rem">
+            میکروفون:
+            <select id="mic-device"></select>
+          </label>
+          <button type="button" id="mic-permit" class="secondary">فعال‌سازی میکروفون</button>
+          <button type="button" id="mic-refresh" class="secondary" title="بروزرسانی فهرست">↻</button>
+        </div>
+        <div class="mic-row">
+          <span>سطح ورودی</span>
+          <meter id="level-meter" min="0" max="100" low="12" high="65" optimum="40" value="0"></meter>
+        </div>
+        <div class="viz-wrap">
+          <canvas id="viz" width="640" height="56" aria-hidden="true"></canvas>
+        </div>
+        <p id="voice-status" class="hint">ابتدا «فعال‌سازی میکروفون» را بزنید، دستگاه درست را انتخاب کنید، بعد 🎤.</p>
+        <div id="preview-row" class="preview-row">
+          <audio id="preview-audio" controls preload="auto"></audio>
+          <div class="preview-actions">
+            <button type="button" id="send-voice">ارسال پیام صوتی</button>
+            <button type="button" id="discard-voice" class="secondary">ضبط دوباره</button>
+          </div>
+        </div>
+      </div>
+      <p class="hint">ضبط: میکروفون را بزنید و دوباره برای توقف. قبل از ارسال می‌توانید صدای خود را بشنوید.</p>
+    </footer>
+  </div>
+  <script>
+    const sessionId = "web-" + Math.random().toString(36).slice(2, 10);
+    const chatEl = document.getElementById("chat");
+    const inputEl = document.getElementById("input");
+    const providerEl = document.getElementById("provider");
+    const llmModelEl = document.getElementById("llm-model");
+    const sendBtn = document.getElementById("send");
+    const micBtn = document.getElementById("mic");
+
+    let mediaStream = null;
+    let pendingBlob = null;
+    let previewUrl = null;
+    let captureCtx = null;
+    let captureSource = null;
+    let captureProcessor = null;
+    let captureMute = null;
+    let pcmChunks = [];
+    let isCapturing = false;
+    let analyser = null;
+    let vizAnimId = null;
+    let recordStartedAt = 0;
+    let peakInputLevel = 0;
+    let speechHeard = false;
+    let providerCatalog = {};
+
+    const voicePanel = document.getElementById("voice-panel");
+    const micDeviceEl = document.getElementById("mic-device");
+    const micPermitBtn = document.getElementById("mic-permit");
+    const micRefreshBtn = document.getElementById("mic-refresh");
+    const levelMeter = document.getElementById("level-meter");
+    const vizCanvas = document.getElementById("viz");
+    const vizCtx = vizCanvas.getContext("2d");
+    const voiceStatus = document.getElementById("voice-status");
+    const previewRow = document.getElementById("preview-row");
+    const previewAudio = document.getElementById("preview-audio");
+    const sendVoiceBtn = document.getElementById("send-voice");
+    const discardVoiceBtn = document.getElementById("discard-voice");
+
+    const VIZ_BARS = 40;
+
+    function encodeWav(samples, sampleRate) {
+      const numChannels = 1;
+      const bitsPerSample = 16;
+      const blockAlign = (numChannels * bitsPerSample) / 8;
+      const byteRate = sampleRate * blockAlign;
+      const dataSize = samples.length * 2;
+      const buffer = new ArrayBuffer(44 + dataSize);
+      const view = new DataView(buffer);
+      const writeStr = (offset, str) => {
+        for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i));
+      };
+      writeStr(0, "RIFF");
+      view.setUint32(4, 36 + dataSize, true);
+      writeStr(8, "WAVE");
+      writeStr(12, "fmt ");
+      view.setUint32(16, 16, true);
+      view.setUint16(20, 1, true);
+      view.setUint16(22, numChannels, true);
+      view.setUint32(24, sampleRate, true);
+      view.setUint32(28, byteRate, true);
+      view.setUint16(32, blockAlign, true);
+      view.setUint16(34, bitsPerSample, true);
+      writeStr(36, "data");
+      view.setUint32(40, dataSize, true);
+      let offset = 44;
+      for (let i = 0; i < samples.length; i++) {
+        const s = Math.max(-1, Math.min(1, samples[i]));
+        view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+        offset += 2;
+      }
+      return new Blob([buffer], { type: "audio/wav" });
+    }
+
+    function clearPreview() {
+      if (previewUrl) {
+        URL.revokeObjectURL(previewUrl);
+        previewUrl = null;
+      }
+      pendingBlob = null;
+      previewAudio.removeAttribute("src");
+      previewAudio.load();
+      previewRow.classList.remove("active");
+    }
+
+    function teardownCaptureGraph() {
+      isCapturing = false;
+      if (vizAnimId) {
+        cancelAnimationFrame(vizAnimId);
+        vizAnimId = null;
+      }
+      if (captureProcessor) {
+        captureProcessor.onaudioprocess = null;
+        try {
+          captureSource?.disconnect();
+          captureProcessor.disconnect();
+          captureMute?.disconnect();
+        } catch (_) {}
+      }
+      captureProcessor = captureSource = captureMute = null;
+      if (captureCtx) {
+        captureCtx.close().catch(() => {});
+        captureCtx = null;
+      }
+      analyser = null;
+      stopMediaTracks();
+      levelMeter.value = 0;
+      drawVizIdle();
+    }
+
+    function drawVizIdle() {
+      const w = vizCanvas.width;
+      const h = vizCanvas.height;
+      vizCtx.fillStyle = "#0a0e14";
+      vizCtx.fillRect(0, 0, w, h);
+      const gap = 3;
+      const barW = (w - gap * (VIZ_BARS + 1)) / VIZ_BARS;
+      for (let i = 0; i < VIZ_BARS; i++) {
+        const x = gap + i * (barW + gap);
+        vizCtx.fillStyle = "#1e293b";
+        vizCtx.fillRect(x, h * 0.55, barW, h * 0.12);
+      }
+    }
+
+    async function refreshMicDevices() {
+      if (!navigator.mediaDevices?.enumerateDevices) return;
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const inputs = devices.filter((d) => d.kind === "audioinput");
+      const prev = micDeviceEl.value;
+      micDeviceEl.innerHTML = "";
+      if (!inputs.length) {
+        const opt = document.createElement("option");
+        opt.value = "";
+        opt.textContent = "میکروفونی پیدا نشد";
+        micDeviceEl.appendChild(opt);
+        return;
+      }
+      for (const d of inputs) {
+        const opt = document.createElement("option");
+        opt.value = d.deviceId;
+        const label = d.label || "میکروفون";
+        opt.textContent = label.length > 48 ? label.slice(0, 45) + "…" : label;
+        if (/monitor|stereo mix|loopback|خرابی/i.test(label)) {
+          opt.textContent += " ⚠";
+        }
+        micDeviceEl.appendChild(opt);
+      }
+      const still = [...micDeviceEl.options].some((o) => o.value === prev);
+      if (still) micDeviceEl.value = prev;
+      else {
+        const preferred = inputs.find(
+          (d) =>
+            d.label &&
+            !/monitor|stereo mix|loopback|default/i.test(d.label) &&
+            /mic|micro|headset|هدفون|داخلی|built/i.test(d.label)
+        );
+        if (preferred) micDeviceEl.value = preferred.deviceId;
+      }
+    }
+
+    async function ensureMicPermission() {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      stream.getTracks().forEach((t) => t.stop());
+      await refreshMicDevices();
+      voiceStatus.textContent = "میکروفون فعال است. دستگاه را انتخاب کنید و 🎤 را بزنید.";
+    }
+
+    function buildAudioConstraints() {
+      const deviceId = micDeviceEl.value;
+      const audio = {
+        channelCount: 1,
+        sampleRate: { ideal: 48000 },
+        echoCancellation: false,
+        noiseSuppression: false,
+        autoGainControl: true,
+      };
+      if (deviceId) audio.deviceId = { ideal: deviceId };
+      return audio;
+    }
+
+    function startVizLoop() {
+      if (!analyser) return;
+      peakInputLevel = 0;
+      speechHeard = false;
+      const freq = new Uint8Array(analyser.frequencyBinCount);
+      const time = new Uint8Array(analyser.fftSize);
+
+      const draw = () => {
+        vizAnimId = requestAnimationFrame(draw);
+        analyser.getByteFrequencyData(freq);
+        analyser.getByteTimeDomainData(time);
+        let sumSq = 0;
+        for (let i = 0; i < time.length; i++) {
+          const s = (time[i] - 128) / 128;
+          sumSq += s * s;
+        }
+        const rms = Math.sqrt(sumSq / time.length);
+        const level = Math.min(100, Math.round(rms * 420));
+        levelMeter.value = level;
+        peakInputLevel = Math.max(peakInputLevel, level);
+        if (level >= 10) speechHeard = true;
+        const data = freq;
+        const w = vizCanvas.width;
+        const h = vizCanvas.height;
+        vizCtx.fillStyle = "#0a0e14";
+        vizCtx.fillRect(0, 0, w, h);
+        const gap = 3;
+        const barW = (w - gap * (VIZ_BARS + 1)) / VIZ_BARS;
+        const step = Math.max(1, Math.floor(data.length / VIZ_BARS));
+        for (let i = 0; i < VIZ_BARS; i++) {
+          let sum = 0;
+          for (let j = 0; j < step; j++) sum += data[i * step + j] || 0;
+          const v = sum / step / 255;
+          const barH = Math.max(4, v * h * 0.92);
+          const x = gap + i * (barW + gap);
+          const y = (h - barH) / 2;
+          const g = vizCtx.createLinearGradient(0, y, 0, y + barH);
+          g.addColorStop(0, "#60a5fa");
+          g.addColorStop(1, "#2563eb");
+          vizCtx.fillStyle = g;
+          vizCtx.fillRect(x, y, barW, barH);
+        }
+      };
+      draw();
+    }
+
+    function formatDuration(ms) {
+      const s = Math.max(0, Math.round(ms / 1000));
+      return s < 60 ? s + " ثانیه" : Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+    }
+
+    function fillModelSelect(provider) {
+      const info = providerCatalog[provider];
+      llmModelEl.innerHTML = "";
+      if (!info || !info.models) return;
+      for (const m of info.models) {
+        const opt = document.createElement("option");
+        opt.value = m.id;
+        opt.textContent = m.label;
+        llmModelEl.appendChild(opt);
+      }
+      const light = info.models.find((m) => m.tier === "light");
+      llmModelEl.value = info.default_model || light?.id || info.models[0]?.id || "";
+    }
+
+    async function loadConfig() {
+      try {
+        const r = await fetch("/v1/config");
+        const cfg = await r.json();
+        providerCatalog = cfg.providers || {};
+        let firstOk = null;
+        for (const opt of providerEl.options) {
+          const st = cfg.providers[opt.value];
+          if (st && !st.configured) {
+            opt.disabled = true;
+            if (!opt.textContent.includes("کلید API")) {
+              opt.textContent += " (کلید API نیست)";
+            }
+          } else if (st && st.configured && !firstOk) {
+            firstOk = opt.value;
+          }
+        }
+        const preferred = cfg.default_provider || "openai";
+        providerEl.value = preferred;
+        if (providerEl.selectedOptions[0]?.disabled && firstOk) {
+          providerEl.value = firstOk;
+        }
+        fillModelSelect(providerEl.value);
+        if (cfg.default_llm_model && providerCatalog[providerEl.value]) {
+          llmModelEl.value = cfg.default_llm_model;
+        }
+        if (!firstOk) {
+          appendMessage("bot", "فایل .env ندارید یا کلید API خالی است. از .env.example کپی کنید و سرور را restart کنید.", "سیستم");
+        }
+      } catch (e) {
+        console.warn("config", e);
+      }
+    }
+
+    providerEl.addEventListener("change", () => fillModelSelect(providerEl.value));
+
+    function appendMessage(role, text, meta) {
+      const div = document.createElement("div");
+      div.className = "msg " + role;
+      div.innerHTML = meta ? `<div class="meta">${meta}</div>${escapeHtml(text)}` : escapeHtml(text);
+      chatEl.appendChild(div);
+      chatEl.scrollTop = chatEl.scrollHeight;
+      return div;
+    }
+
+    function escapeHtml(s) {
+      const d = document.createElement("div");
+      d.textContent = s;
+      return d.innerHTML;
+    }
+
+    function playAudioBase64(b64) {
+      const audio = document.createElement("audio");
+      audio.controls = true;
+      audio.src = "data:audio/mpeg;base64," + b64;
+      chatEl.lastElementChild?.appendChild(audio);
+    }
+
+    async function sendText() {
+      const message = inputEl.value.trim();
+      if (!message) return;
+      inputEl.value = "";
+      const provider = providerEl.value;
+      const llm_model = llmModelEl.value;
+      appendMessage("user", message, provider + " · " + llm_model);
+      sendBtn.disabled = true;
+      try {
+        const res = await fetch("/v1/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ message, session_id: sessionId, provider, llm_model }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          const d = data.detail;
+          throw new Error(typeof d === "string" ? d : res.statusText);
+        }
+        appendMessage("bot", data.assistant_text, (data.provider || "") + " · " + (data.llm_model || ""));
+        if (data.assistant_audio_base64) playAudioBase64(data.assistant_audio_base64);
+      } catch (err) {
+        appendMessage("bot", "خطا: " + err.message, "سیستم");
+      } finally {
+        sendBtn.disabled = false;
+        inputEl.focus();
+      }
+    }
+
+    async function sendVoice(blob) {
+      const provider = providerEl.value;
+      const llm_model = llmModelEl.value;
+      appendMessage("user", "(در حال ارسال صدا…)", provider + " · " + llm_model);
+      sendBtn.disabled = true;
+      micBtn.disabled = true;
+      sendVoiceBtn.disabled = true;
+      voiceStatus.textContent = "در حال ارسال…";
+      try {
+        const fd = new FormData();
+        const file = new File([blob], "recording.wav", {
+          type: blob.type || "audio/wav",
+        });
+        fd.append("file", file);
+        fd.append("session_id", sessionId);
+        fd.append("provider", provider);
+        fd.append("llm_model", llm_model);
+        const res = await fetch("/v1/voice", { method: "POST", body: fd });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          const d = data.detail;
+          throw new Error(typeof d === "string" ? d : res.statusText);
+        }
+        const lastUser = chatEl.querySelector(".msg.user:last-of-type");
+        if (lastUser && data.user_text) {
+          lastUser.innerHTML =
+            '<div class="meta">' +
+            escapeHtml(provider + " · STT") +
+            "</div>" +
+            escapeHtml(data.user_text);
+        }
+        appendMessage(
+          "bot",
+          data.assistant_text,
+          (data.provider || provider) + " · " + (data.llm_model || llm_model)
+        );
+        if (data.assistant_audio_base64) playAudioBase64(data.assistant_audio_base64);
+        clearPreview();
+        voicePanel.classList.remove("active");
+        voiceStatus.textContent = "برای ضبط، میکروفون را بزنید.";
+        voiceStatus.classList.remove("recording");
+      } catch (err) {
+        appendMessage("bot", "خطا: " + err.message, "سیستم");
+        voiceStatus.textContent = "ارسال ناموفق — دوباره امتحان کنید یا ضبط مجدد.";
+      } finally {
+        sendBtn.disabled = false;
+        micBtn.disabled = false;
+        sendVoiceBtn.disabled = false;
+      }
+    }
+
+    sendBtn.addEventListener("click", sendText);
+    inputEl.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendText(); }
+    });
+
+    function stopMediaTracks() {
+      if (mediaStream) {
+        mediaStream.getTracks().forEach((t) => t.stop());
+        mediaStream = null;
+      }
+    }
+
+    function finishRecordingPreview() {
+      micBtn.classList.remove("recording");
+      micBtn.textContent = "🎤";
+      micBtn.title = "ضبط صدا";
+      const durationMs = Date.now() - recordStartedAt;
+      const sampleRate = captureCtx?.sampleRate || 48000;
+      let total = 0;
+      for (const c of pcmChunks) total += c.length;
+      const merged = new Float32Array(total);
+      let off = 0;
+      for (const c of pcmChunks) {
+        merged.set(c, off);
+        off += c.length;
+      }
+      pcmChunks = [];
+      teardownCaptureGraph();
+
+      if (merged.length < sampleRate * 0.25) {
+        voiceStatus.classList.remove("recording");
+        voiceStatus.textContent =
+          "ضبط خیلی کوتاه بود (حداقل نیم ثانیه صحبت کنید).";
+        return;
+      }
+      const blob = encodeWav(merged, sampleRate);
+      if (!blob.size) {
+        voiceStatus.classList.remove("recording");
+        voiceStatus.textContent = "صدایی ضبط نشد — میکروفون دیگر را امتحان کنید.";
+        return;
+      }
+      if (previewUrl) {
+        URL.revokeObjectURL(previewUrl);
+        previewUrl = null;
+      }
+      pendingBlob = blob;
+      previewUrl = URL.createObjectURL(blob);
+      previewAudio.src = previewUrl;
+      previewRow.classList.add("active");
+      voiceStatus.classList.remove("recording");
+      let statusMsg =
+        "پیش‌نمایش WAV (" +
+        formatDuration(durationMs) +
+        "، " +
+        Math.round(blob.size / 1024) +
+        " KB). گوش دهید، سپس ارسال کنید.";
+      if (!speechHeard || peakInputLevel < 8) {
+        voiceStatus.classList.add("weak");
+        statusMsg +=
+          " ⚠ سطح صدا کم است — میکروفون دیگر یا نزدیک‌تر به میکروفون صحبت کنید.";
+      } else {
+        voiceStatus.classList.remove("weak");
+      }
+      voiceStatus.textContent = statusMsg;
+    }
+
+    async function startRecording() {
+      if (!navigator.mediaDevices?.getUserMedia) {
+        throw new Error("مرورگر شما getUserMedia را پشتیبانی نمی‌کند.");
+      }
+      clearPreview();
+      voicePanel.classList.add("active");
+      voiceStatus.textContent = "در حال ضبط… صدا بگیرید. میکروفون را دوباره بزنید برای توقف.";
+      voiceStatus.classList.add("recording");
+
+      if (!micDeviceEl.options.length || !micDeviceEl.value) {
+        await ensureMicPermission();
+      }
+      mediaStream = await navigator.mediaDevices.getUserMedia({
+        audio: buildAudioConstraints(),
+      });
+      const track = mediaStream.getAudioTracks()[0];
+      if (track) {
+        voiceStatus.textContent =
+          "ضبط WAV از: " + (track.label || "میکروفون") + " — با صدای بلند صحبت کنید.";
+      }
+
+      captureCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 48000 });
+      await captureCtx.resume();
+      captureSource = captureCtx.createMediaStreamSource(mediaStream);
+      analyser = captureCtx.createAnalyser();
+      analyser.fftSize = 256;
+      analyser.smoothingTimeConstant = 0.65;
+      captureSource.connect(analyser);
+
+      pcmChunks = [];
+      isCapturing = true;
+      captureProcessor = captureCtx.createScriptProcessor(4096, 1, 1);
+      captureMute = captureCtx.createGain();
+      captureMute.gain.value = 0;
+      captureSource.connect(captureProcessor);
+      captureProcessor.connect(captureMute);
+      captureMute.connect(captureCtx.destination);
+      captureProcessor.onaudioprocess = (e) => {
+        if (!isCapturing) return;
+        pcmChunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+      };
+
+      recordStartedAt = Date.now();
+      startVizLoop();
+      micBtn.classList.add("recording");
+      micBtn.textContent = "■";
+      micBtn.title = "توقف ضبط";
+    }
+
+    micBtn.addEventListener("click", async () => {
+      if (isCapturing) {
+        isCapturing = false;
+        finishRecordingPreview();
+        return;
+      }
+      if (pendingBlob && previewRow.classList.contains("active")) {
+        const again = confirm("ضبط جدید؟ پیش‌نمایش فعلی حذف می‌شود.");
+        if (!again) return;
+        clearPreview();
+      }
+      try {
+        await startRecording();
+      } catch (err) {
+        teardownCaptureGraph();
+        voiceStatus.textContent = "خطا: " + err.message;
+        alert("دسترسی میکروفون لازم است: " + err.message);
+      }
+    });
+
+    sendVoiceBtn.addEventListener("click", async () => {
+      if (!pendingBlob || !pendingBlob.size) {
+        voiceStatus.textContent = "ابتدا صدا ضبط کنید.";
+        return;
+      }
+      await sendVoice(pendingBlob);
+    });
+
+    discardVoiceBtn.addEventListener("click", () => {
+      clearPreview();
+      voiceStatus.textContent = "ضبط لغو شد. میکروفون را بزنید.";
+      voiceStatus.classList.remove("weak");
+      levelMeter.value = 0;
+      drawVizIdle();
+    });
+
+    micPermitBtn.addEventListener("click", async () => {
+      try {
+        await ensureMicPermission();
+      } catch (err) {
+        alert("دسترسی میکروفون رد شد: " + err.message);
+      }
+    });
+
+    micRefreshBtn.addEventListener("click", async () => {
+      try {
+        await refreshMicDevices();
+      } catch (err) {
+        console.warn(err);
+      }
+    });
+
+    if (navigator.mediaDevices?.addEventListener) {
+      navigator.mediaDevices.addEventListener("devicechange", () => refreshMicDevices());
+    }
+
+    drawVizIdle();
+    refreshMicDevices().catch(() => {});
+    loadConfig();
+    appendMessage("bot", "سلام! برای رزرو یا پیگیری سفارش بنویسید یا میکروفون را بزنید.", "سیستم");
+  </script>
+</body>
+</html>
