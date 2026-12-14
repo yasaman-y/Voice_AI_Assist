@@ -14,7 +14,7 @@ from voice_assist.config.settings import (
 )
 from voice_assist.crm.base import CrmClient
 from voice_assist.llm.booking_agent import BookingAgent
-from voice_assist.llm.hearing_check import UnclearWord, review_transcript
+from voice_assist.llm.hearing_check import UnclearWord, correct_transcript
 from voice_assist.providers.errors import SpeechProviderError
 from voice_assist.providers.registry import ProviderRegistry
 from voice_assist.telephony.twiml import gather_speech, play_or_say, twiml_response
@@ -33,6 +33,9 @@ class AssistantReply:
     needs_clarification: bool = False
     unclear: list[UnclearWord] | None = None
     tts_error: str | None = None
+    heard_text: str | None = None
+    corrected_text: str | None = None
+    suggestions: list[str] | None = None
 
 
 class VoiceAssistant:
@@ -179,18 +182,25 @@ class VoiceAssistant:
         await self._prime_caller(agent, caller_phone or session.caller_phone)
         pipeline = self._pipeline_for(agent, runtime)
         transcript = await pipeline.transcribe(audio_bytes, mime_type=mime_type)
-        user_text = compose_user_message(transcript, accompanying_text)
-        if review_hearing:
-            unclear = await review_transcript(runtime, transcript)
-            if unclear:
-                return AssistantReply(
-                    session_id=sid,
-                    user_text=user_text,
-                    assistant_text="",
-                    llm_model=runtime.resolved_llm_model(),
-                    needs_clarification=True,
-                    unclear=unclear,
-                )
+        heard = " ".join((transcript or "").split())
+        best = heard
+        alternatives: list[str] = []
+        if review_hearing and heard:
+            correction = await correct_transcript(runtime, heard)
+            best = correction.corrected or heard
+            alternatives = correction.alternatives
+        user_text = compose_user_message(best, accompanying_text)
+        if review_hearing and alternatives:
+            return AssistantReply(
+                session_id=sid,
+                user_text=user_text,
+                assistant_text=f"بهترین برداشت من این است:\n{best}",
+                llm_model=runtime.resolved_llm_model(),
+                needs_clarification=True,
+                heard_text=heard,
+                corrected_text=best,
+                suggestions=alternatives,
+            )
         assistant_text = await agent.reply(user_text)
         audio_out = await pipeline.synthesize(assistant_text)
         turn = TurnResult(
@@ -214,6 +224,8 @@ class VoiceAssistant:
             audio_play_key=play_key,
             llm_model=runtime.resolved_llm_model(),
             tts_error=pipeline.last_tts_error,
+            heard_text=heard if review_hearing else None,
+            corrected_text=best if review_hearing else None,
         )
 
     async def handle_voice_message_url(

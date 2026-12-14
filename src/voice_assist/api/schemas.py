@@ -67,6 +67,9 @@ class ChatResponse(BaseModel):
     needs_clarification: bool = False
     unclear: list[UnclearWordOption] = []
     tts_error: str | None = None
+    heard_text: str | None = None
+    corrected_text: str | None = None
+    suggestions: list[str] = []
 
 
 class VoiceMessageRequest(BaseModel):

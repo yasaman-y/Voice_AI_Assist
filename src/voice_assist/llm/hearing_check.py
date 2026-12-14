@@ -32,6 +32,25 @@ class UnclearWord:
     suggestions: list[str]
 
 
+@dataclass(frozen=True)
+class TranscriptCorrection:
+    corrected: str
+    alternatives: list[str]
+
+
+_CORRECT_PROMPT = """تو بازبین گفتار به متن برای یک دستیار رزرو فارسی هستی.
+متن از روی صدای کاربر آمده است. اول بهترین جملهٔ درست را بنویس.
+غلط شنیدن، حروف عربی به‌جای فارسی، و واژه‌های بی‌معنی را اصلاح کن.
+اگر جمله روشن است، همان معنی را با املای درست برگردان و alternatives را خالی بگذار.
+alternatives را فقط وقتی پر کن که دو یا چند معنی واقعاً ممکن است. هر مورد یک جملهٔ کامل باشد.
+بهترین جمله را داخل alternatives تکرار نکن.
+فقط JSON برگردان:
+{"corrected":"بهترین جمله","alternatives":["جملهٔ ممکن دیگر"]}
+
+متن:
+"""
+
+
 def to_suggestion_sentence(transcript: str, word: str, suggestion: str) -> str:
     """Turn a short fix into the full spoken sentence."""
     spoken = " ".join((transcript or "").split())
@@ -84,6 +103,80 @@ def parse_hearing_review(raw: str, transcript: str) -> list[UnclearWord]:
         if len(found) == 3:
             break
     return found
+
+
+def _same_sentence(left: str, right: str) -> bool:
+    return " ".join((left or "").split()) == " ".join((right or "").split())
+
+
+def parse_transcript_correction(raw: str, transcript: str) -> TranscriptCorrection:
+    """Best corrected sentence, plus other full-sentence readings when the audio is ambiguous."""
+    spoken = " ".join((transcript or "").split())
+    text = _FENCE.sub("", (raw or "").strip())
+    start = text.find("{")
+    end = text.rfind("}")
+    if start < 0 or end <= start:
+        return TranscriptCorrection(spoken, [])
+    try:
+        payload = json.loads(text[start : end + 1])
+    except json.JSONDecodeError:
+        return TranscriptCorrection(spoken, [])
+    if not isinstance(payload, dict):
+        return TranscriptCorrection(spoken, [])
+    corrected = " ".join(str(payload.get("corrected") or "").split())
+    if len(corrected) < 2:
+        corrected = spoken
+    alternatives: list[str] = []
+    for option in payload.get("alternatives") or []:
+        sentence = " ".join(str(option or "").split())
+        if len(sentence) < 2 or _same_sentence(sentence, corrected) or sentence in alternatives:
+            continue
+        alternatives.append(sentence)
+        if len(alternatives) == 3:
+            break
+    return TranscriptCorrection(corrected, alternatives)
+
+
+async def correct_transcript(settings: Settings, transcript: str) -> TranscriptCorrection:
+    """Ask the selected chat model for the best reading of an STT sentence."""
+    spoken = " ".join((transcript or "").split())
+    if len(spoken) < 2 or not settings.has_llm_credentials():
+        return TranscriptCorrection(spoken, [])
+    from voice_assist.config.gemini_models import gemini_chat_candidates
+    from voice_assist.providers.clients import build_llm_client
+
+    client = build_llm_client(settings)
+    messages = [
+        {"role": "system", "content": "You reply with JSON only."},
+        {"role": "user", "content": _CORRECT_PROMPT + spoken},
+    ]
+    models = (
+        gemini_chat_candidates(settings.gemini_model)
+        if settings.llm_provider == "gemini"
+        else [settings.resolved_llm_model()]
+    )
+    last_exc: Exception | None = None
+    for model in models:
+        try:
+            response = await client.chat.completions.create(
+                model=model,
+                messages=messages,
+                temperature=0,
+            )
+            content = response.choices[0].message.content or ""
+            return parse_transcript_correction(content, spoken)
+        except APIStatusError as exc:
+            if exc.status_code == 404 and model != models[-1]:
+                last_exc = exc
+                continue
+            _log.warning("Transcript correction failed (%s); showing the text as heard.", exc)
+            return TranscriptCorrection(spoken, [])
+        except Exception as exc:
+            _log.warning("Transcript correction failed (%s); showing the text as heard.", exc)
+            return TranscriptCorrection(spoken, [])
+    if last_exc:
+        _log.warning("Transcript correction failed (%s); showing the text as heard.", last_exc)
+    return TranscriptCorrection(spoken, [])
 
 
 async def review_transcript(settings: Settings, transcript: str) -> list[UnclearWord]:

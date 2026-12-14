@@ -40,43 +40,107 @@
       height: min(90vh, 820px);
     }
     header {
-      padding: 1rem 1.25rem;
+      padding: .5rem .7rem .4rem;
       border-bottom: 1px solid var(--border);
-      display: flex;
-      flex-wrap: wrap;
-      gap: .75rem;
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr);
+      grid-template-areas: "brand controls" "note note";
       align-items: center;
-      justify-content: space-between;
+      column-gap: .75rem;
+      row-gap: .28rem;
+      background:
+        linear-gradient(180deg, rgba(59, 130, 246, .1), transparent 72%),
+        #172033;
     }
-    .header-controls {
+    .brand {
+      grid-area: brand;
       display: flex;
-      flex-wrap: wrap;
-      gap: .5rem .75rem;
       align-items: center;
-      justify-content: flex-end;
+      gap: .5rem;
+      min-width: 0;
     }
-    .voice-models {
-      flex-basis: 100%;
-      display: flex;
-      flex-direction: column;
-      gap: .2rem;
-      margin: 0;
-      font-size: .8rem;
-      line-height: 1.45;
+    .mark {
+      width: 1.85rem;
+      height: 1.85rem;
+      border-radius: 8px;
+      flex: 0 0 auto;
+      display: grid;
+      place-items: center;
+      background: linear-gradient(160deg, #7dd3fc, #2563eb);
+      box-shadow: 0 6px 16px rgba(37, 99, 235, .28);
     }
-    .voice-models p { margin: 0; }
-    .voice-models .role {
-      color: #93c5fd;
-    }
-    .voice-models .note {
-      color: var(--muted);
-    }
+    .mark svg { display: block; }
+    .brand-text { min-width: 0; }
     header h1 {
       margin: 0;
-      font-size: 1.1rem;
+      font-size: .92rem;
       font-weight: 600;
+      letter-spacing: -.01em;
+      white-space: nowrap;
     }
-  .provider {
+    .nav-note {
+      grid-area: note;
+      margin: 0;
+      font-size: .68rem;
+      line-height: 1.35;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .header-controls {
+      grid-area: controls;
+      min-width: 0;
+      display: grid;
+      grid-template-columns: minmax(0, .8fr) minmax(0, 1.35fr) minmax(0, 1fr) minmax(0, 1fr);
+      gap: .4rem;
+    }
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: .12rem;
+      min-width: 0;
+    }
+    .field > span {
+      font-size: .62rem;
+      line-height: 1;
+      color: #93a4ba;
+    }
+    .field select {
+      width: 100%;
+      min-width: 0;
+      max-width: none;
+      padding: .34rem .45rem .34rem 1.35rem;
+      font-size: .75rem;
+      border-radius: 8px;
+      background-color: #0e1520;
+      background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'><path d='M1 1.2 6 6.2 11 1.2' fill='none' stroke='%238b9cb3' stroke-width='1.6' stroke-linecap='round'/></svg>");
+      background-repeat: no-repeat;
+      background-position: left .45rem center;
+      background-size: .65rem;
+      appearance: none;
+      text-overflow: ellipsis;
+    }
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
+    @media (max-width: 760px) {
+      header {
+        grid-template-columns: 1fr;
+        grid-template-areas: "brand" "controls" "note";
+        padding: .55rem .65rem .45rem;
+      }
+      .header-controls { grid-template-columns: 1fr 1fr; }
+    }
+    .provider {
       display: flex;
       align-items: center;
       gap: .5rem;
@@ -121,6 +185,7 @@
       gap: .5rem;
     }
     .row { display: flex; gap: .5rem; }
+    #hear-voice[hidden] { display: none; }
     #input {
       flex: 1;
       background: var(--bg);
@@ -186,11 +251,16 @@
       background: #1d4ed8;
       border-color: #60a5fa;
     }
+    .heard {
+      margin-top: .35rem;
+      color: var(--muted);
+      font-size: .78rem;
+    }
     .voice-panel {
       display: none;
       flex-direction: column;
-      gap: .5rem;
-      padding: .6rem .75rem;
+      gap: .35rem;
+      padding: .45rem .55rem;
       background: var(--bg);
       border: 1px solid var(--border);
       border-radius: 12px;
@@ -198,8 +268,8 @@
     .voice-panel.active { display: flex; }
     .viz-wrap {
       width: 100%;
-      height: 56px;
-      border-radius: 8px;
+      height: 28px;
+      border-radius: 6px;
       background: #0a0e14;
       border: 1px solid var(--border);
       overflow: hidden;
@@ -207,43 +277,53 @@
     #viz {
       display: block;
       width: 100%;
-      height: 56px;
+      height: 28px;
     }
     .preview-row {
       display: none;
-      flex-direction: column;
-      gap: .5rem;
+      align-items: center;
+      gap: .4rem;
     }
     .preview-row.active { display: flex; }
+    .preview-row audio { flex: 1; margin: 0; height: 32px; min-width: 0; }
     .preview-actions {
       display: flex;
-      gap: .5rem;
-      flex-wrap: wrap;
+      gap: .35rem;
+      flex: 0 0 auto;
     }
-    .preview-actions button { flex: 1; min-width: 7rem; }
+    .preview-actions button { padding: .35rem .6rem; font-size: .75rem; }
     #voice-status.recording { color: #f87171; }
     #voice-status.weak { color: #fbbf24; }
     .mic-row {
       display: flex;
       flex-wrap: wrap;
-      gap: .5rem;
+      gap: .35rem;
       align-items: center;
-      font-size: .8rem;
+      font-size: .75rem;
       color: var(--muted);
     }
-  .mic-row select {
+    .mic-label { flex: 1; min-width: 8rem; }
+    .mic-row select {
       flex: 1;
-      min-width: 12rem;
+      min-width: 0;
       max-width: 100%;
+      padding: .3rem .45rem;
     }
-    .mic-row button {
-      padding: .4rem .65rem;
-      font-size: .8rem;
+    .mic-row button,
+    #cancel-voice {
+      padding: .32rem .55rem;
+      font-size: .75rem;
     }
+    .rec-line {
+      display: flex;
+      align-items: center;
+      gap: .4rem;
+    }
+    .lvl-label { font-size: .72rem; color: var(--muted); flex: 0 0 auto; }
     #level-meter {
       flex: 1;
-      min-width: 8rem;
-      height: 1.1rem;
+      min-width: 4rem;
+      height: .7rem;
       accent-color: var(--accent);
     }
     .voice-attach {
@@ -255,25 +335,25 @@
     .voice-attach audio { flex: 1; margin: 0; height: 36px; }
     .voice-attach button { padding: .4rem .7rem; font-size: .8rem; }
     #mic.mode-open { box-shadow: inset 0 0 0 1px #93c5fd; }
-    #cancel-voice { width: 100%; background: #374151; }
+    #cancel-voice { background: #374151; }
     .rec-controls {
       display: flex;
-      justify-content: center;
-      gap: 1.25rem;
-      padding: .15rem 0 .1rem;
+      justify-content: flex-end;
+      gap: .45rem;
+      flex: 0 0 auto;
     }
     .rec-item {
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: .3rem;
-      min-width: 3.2rem;
-      font-size: .72rem;
+      gap: .12rem;
+      min-width: 2.2rem;
+      font-size: .62rem;
       color: var(--muted);
     }
     .rec-btn {
-      width: 3rem;
-      height: 3rem;
+      width: 2.05rem;
+      height: 2.05rem;
       border-radius: 999px;
       background: #243044;
       display: grid;
@@ -282,27 +362,27 @@
     }
     .rec-btn:disabled { opacity: .35; }
     .rec-dot {
-      width: 1.15rem;
-      height: 1.15rem;
+      width: .72rem;
+      height: .72rem;
       border-radius: 50%;
       background: #ef4444;
-      box-shadow: 0 0 0 3px rgba(239, 68, 68, .25);
+      box-shadow: 0 0 0 2px rgba(239, 68, 68, .25);
     }
     .rec-btn.live { background: #7f1d1d; }
-    .rec-pause-icon { display: flex; gap: 4px; }
+    .rec-pause-icon { display: flex; gap: 3px; }
     .rec-pause-icon::before,
     .rec-pause-icon::after {
       content: "";
-      width: 4px;
-      height: 14px;
+      width: 3px;
+      height: 9px;
       background: #e8eef7;
       border-radius: 1px;
     }
     .rec-stop-icon::before {
       content: "";
       display: block;
-      width: 14px;
-      height: 14px;
+      width: 9px;
+      height: 9px;
       background: #e8eef7;
       border-radius: 2px;
     }
@@ -311,11 +391,21 @@
 <body>
   <div class="shell">
     <header>
-      <h1>دستیار رزرو و فروش</h1>
+      <div class="brand">
+        <span class="mark" aria-hidden="true">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+            <rect x="1" y="6" width="2" height="4" rx="1" fill="#fff"/>
+            <rect x="5" y="3" width="2" height="10" rx="1" fill="#fff"/>
+            <rect x="9" y="5" width="2" height="6" rx="1" fill="#fff"/>
+            <rect x="13" y="2" width="2" height="12" rx="1" fill="#fff" opacity=".85"/>
+          </svg>
+        </span>
+        <h1>دستیار رزرو</h1>
+      </div>
       <div class="header-controls">
-        <label class="provider">
-          سرویس:
-          <select id="provider">
+        <label class="field">
+          <span>سرویس</span>
+          <select id="provider" title="سرویس گفتگو">
             <option value="openai">OpenAI</option>
             <option value="groq">Groq</option>
             <option value="gemini">Gemini</option>
@@ -324,24 +414,22 @@
             <option value="ollama">Ollama (محلی)</option>
           </select>
         </label>
-        <label class="provider">
-          مدل گفتگو:
-          <select id="llm-model"></select>
+        <label class="field">
+          <span>گفتگو</span>
+          <select id="llm-model" title="مدل گفتگو"></select>
         </label>
-        <label class="provider">
-          صدا به متن:
+        <label class="field">
+          <span>صدا به متن</span>
           <select id="stt-model" title="مدل تبدیل صدا به متن"></select>
         </label>
-        <label class="provider">
-          متن به صدا:
+        <label class="field">
+          <span>متن به صدا</span>
           <select id="tts-model" title="مدل تبدیل متن به صدا"></select>
         </label>
       </div>
-      <div id="voice-models" class="voice-models">
-        <p id="voice-note" class="note">فهرست مدل فقط پاسخ را می‌نویسد. شنیدن و گفتن با مدل‌های زیر است.</p>
-        <p id="stt-hint" class="role">مناسب تبدیل صدا به متن: …</p>
-        <p id="tts-hint" class="role">مناسب تبدیل متن به صدا: …</p>
-      </div>
+      <p id="voice-note" class="nav-note">گفتگو جدا از شنیدن و گفتن است.</p>
+      <p id="stt-hint" class="sr-only"></p>
+      <p id="tts-hint" class="sr-only"></p>
     </header>
     <div id="chat"></div>
     <footer>
@@ -351,53 +439,55 @@
       </div>
       <div class="row">
         <input id="input" type="text" placeholder="پیام خود را بنویسید…" autocomplete="off" />
+        <button type="button" id="hear-voice" class="secondary" hidden>شنیدن صدا</button>
         <button type="button" id="send">ارسال</button>
         <button type="button" id="mic" class="secondary" title="افزودن صدا" aria-expanded="false">🎤</button>
       </div>
       <div id="voice-panel" class="voice-panel" aria-live="polite">
         <div class="mic-row">
-          <label class="provider" style="flex:1;min-width:14rem">
+          <label class="provider mic-label">
             میکروفون:
             <select id="mic-device"></select>
           </label>
-          <button type="button" id="mic-permit" class="secondary">فعال‌سازی میکروفون</button>
+          <button type="button" id="mic-permit" class="secondary" title="فعال‌سازی میکروفون">فعال‌سازی</button>
           <button type="button" id="mic-refresh" class="secondary" title="بروزرسانی فهرست">↻</button>
+          <button type="button" id="cancel-voice" class="secondary" title="لغو و بازگشت به متن">لغو</button>
         </div>
-        <div class="mic-row">
-          <span>سطح ورودی</span>
+        <div class="rec-line">
+          <span class="lvl-label">سطح</span>
           <meter id="level-meter" min="0" max="100" low="12" high="65" optimum="40" value="0"></meter>
+          <div class="rec-controls" role="group" aria-label="کنترل ضبط">
+            <div class="rec-item">
+              <button type="button" id="rec-start" class="rec-btn" title="شروع ضبط" aria-label="شروع ضبط">
+                <span class="rec-dot" aria-hidden="true"></span>
+              </button>
+              <span id="rec-start-label">شروع</span>
+            </div>
+            <div class="rec-item">
+              <button type="button" id="rec-pause" class="rec-btn" title="مکث" aria-label="مکث" disabled>
+                <span class="rec-pause-icon" aria-hidden="true"></span>
+              </button>
+              <span>مکث</span>
+            </div>
+            <div class="rec-item">
+              <button type="button" id="rec-stop" class="rec-btn" title="توقف" aria-label="توقف" disabled>
+                <span class="rec-stop-icon" aria-hidden="true"></span>
+              </button>
+              <span>توقف</span>
+            </div>
+          </div>
         </div>
         <div class="viz-wrap">
-          <canvas id="viz" width="640" height="56" aria-hidden="true"></canvas>
+          <canvas id="viz" width="640" height="28" aria-hidden="true"></canvas>
         </div>
-        <div class="rec-controls" role="group" aria-label="کنترل ضبط">
-          <div class="rec-item">
-            <button type="button" id="rec-start" class="rec-btn" title="شروع ضبط" aria-label="شروع ضبط">
-              <span class="rec-dot" aria-hidden="true"></span>
-            </button>
-            <span id="rec-start-label">شروع</span>
-          </div>
-          <div class="rec-item">
-            <button type="button" id="rec-pause" class="rec-btn" title="مکث" aria-label="مکث" disabled>
-              <span class="rec-pause-icon" aria-hidden="true"></span>
-            </button>
-            <span>مکث</span>
-          </div>
-          <div class="rec-item">
-            <button type="button" id="rec-stop" class="rec-btn" title="توقف" aria-label="توقف" disabled>
-              <span class="rec-stop-icon" aria-hidden="true"></span>
-            </button>
-            <span>توقف</span>
-          </div>
-        </div>
-        <p id="voice-status" class="hint">میکروفون با باز شدن این بخش آماده می‌شود تا ضبط بدون تأخیر شروع شود.</p>
+        <p id="voice-status" class="hint">میکروفون آماده می‌شود…</p>
         <div id="preview-row" class="preview-row">
           <audio id="preview-audio" controls preload="auto"></audio>
           <div class="preview-actions">
-            <button type="button" id="discard-voice" class="secondary">ضبط دوباره</button>
+            <button type="button" id="play-voice" class="secondary" title="شنیدن قبل از ارسال">شنیدن</button>
+            <button type="button" id="discard-voice" class="secondary" title="ضبط دوباره">دوباره</button>
           </div>
         </div>
-        <button type="button" id="cancel-voice" class="secondary">لغو و بازگشت به متن</button>
       </div>
     </footer>
   </div>
@@ -448,6 +538,8 @@
     const voiceStatus = document.getElementById("voice-status");
     const previewRow = document.getElementById("preview-row");
     const previewAudio = document.getElementById("preview-audio");
+    const hearBtn = document.getElementById("hear-voice");
+    const playVoiceBtn = document.getElementById("play-voice");
     const discardVoiceBtn = document.getElementById("discard-voice");
     const attachBar = document.getElementById("voice-attach");
     const attachAudio = document.getElementById("attach-audio");
@@ -473,7 +565,33 @@
         ? "متن را اضافه کنید، یا فقط صدا را بفرستید…"
         : "پیام خود را بنویسید…";
       micBtn.setAttribute("aria-expanded", panelOpen ? "true" : "false");
+      syncHearControl();
       updateTransport();
+    }
+
+    function syncHearControl() {
+      const hasClip = !!(pendingBlob && previewUrl);
+      const playing = hasClip && !previewAudio.paused && !previewAudio.ended;
+      hearBtn.hidden = !hasClip;
+      hearBtn.disabled = composerBusy || !hasClip;
+      playVoiceBtn.disabled = composerBusy || !hasClip;
+      hearBtn.textContent = playing ? "توقف شنیدن" : "شنیدن صدا";
+      playVoiceBtn.textContent = playing ? "توقف" : "شنیدن";
+      hearBtn.setAttribute("aria-pressed", playing ? "true" : "false");
+      playVoiceBtn.setAttribute("aria-pressed", playing ? "true" : "false");
+    }
+
+    function toggleHearVoice() {
+      if (!previewUrl || !pendingBlob || composerBusy) return;
+      attachAudio.pause();
+      if (previewAudio.getAttribute("src") !== previewUrl) previewAudio.src = previewUrl;
+      if (previewAudio.paused || previewAudio.ended) {
+        previewAudio.play().catch(() => {
+          voiceStatus.textContent = "پخش صدا ممکن نشد. دوباره «شنیدن صدا» را بزنید.";
+        });
+      } else {
+        previewAudio.pause();
+      }
     }
 
     function updateTransport() {
@@ -987,7 +1105,8 @@
       sttHint.textContent = "صدا به متن: " + (stt ? stt.textContent : "—");
       ttsHint.textContent = "متن به صدا: " + (tts ? tts.textContent : "—");
       const detail = [stt && stt.title, tts && tts.title].filter(Boolean).join(" · ");
-      voiceNote.textContent = detail || "فهرست گفتگو فقط پاسخ را می‌نویسد. شنیدن و گفتن را از دو فهرست بالا انتخاب کنید.";
+      voiceNote.textContent = detail || "گفتگو جدا از شنیدن و گفتن است.";
+      voiceNote.title = voiceNote.textContent;
     }
 
     function fillModelSelect(provider) {
@@ -1138,42 +1257,40 @@
       bubble.querySelector(".msg-loading")?.remove();
       const body = bubble.querySelector(".body");
       if (!body || body.querySelector(".hearing-fix")) return;
-      const words = data.unclear || [];
-      const choices = {};
+      const best = (data.corrected_text || data.user_text || "").trim();
+      const suggestions = (data.suggestions || []).filter((item) => item && item !== best);
+      if (!best || !suggestions.length) return;
       const box = document.createElement("div");
       box.className = "hearing-fix";
       const intro = document.createElement("p");
-      intro.textContent = "این واژه‌ها نامفهوم‌اند. جملهٔ نزدیک را انتخاب کنید.";
+      intro.textContent = "عامل بهترین جمله را انتخاب کرده. اگر منظور دیگری بود، آن را بزنید.";
       box.appendChild(intro);
+      const row = document.createElement("div");
+      row.className = "suggest-row";
+      let selected = best;
       const sendFix = document.createElement("button");
       sendFix.type = "button";
-      sendFix.textContent = "ارسال با این معنی";
-      sendFix.disabled = true;
-      for (const item of words) {
-        const label = document.createElement("p");
-        label.textContent = "«" + item.word + "»";
-        box.appendChild(label);
-        const row = document.createElement("div");
-        row.className = "suggest-row";
-        const options = item.suggestions.concat(["همین جمله درست است"]);
-        for (const option of options) {
-          const btn = document.createElement("button");
-          btn.type = "button";
-          btn.className = "choice";
-          btn.textContent = option;
-          btn.addEventListener("click", () => {
-            choices[item.word] = option === "همین جمله درست است" ? item.word : option;
-            for (const peer of row.querySelectorAll("button")) peer.setAttribute("aria-pressed", "false");
-            btn.setAttribute("aria-pressed", "true");
-            sendFix.disabled = words.some((entry) => !choices[entry.word]);
-          });
-          row.appendChild(btn);
-        }
-        box.appendChild(row);
-      }
+      sendFix.textContent = "ارسال با پیشنهاد عامل";
+      const options = [best].concat(suggestions);
+      const heard = (data.heard_text || "").trim();
+      if (heard && heard !== best && !options.includes(heard)) options.push(heard);
+      options.forEach((option, index) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "choice";
+        btn.textContent = index === 0 ? "پیشنهاد عامل: " + option : option;
+        if (index === 0) btn.setAttribute("aria-pressed", "true");
+        btn.addEventListener("click", () => {
+          selected = option;
+          for (const peer of row.querySelectorAll("button")) peer.setAttribute("aria-pressed", "false");
+          btn.setAttribute("aria-pressed", "true");
+          sendFix.textContent = option === best ? "ارسال با پیشنهاد عامل" : "ارسال با این جمله";
+        });
+        row.appendChild(btn);
+      });
+      box.appendChild(row);
       sendFix.addEventListener("click", () => {
-        if (sendFix.disabled) return;
-        submitHearingFix(bubble, data.user_text, choices);
+        submitHearingFix(bubble, selected, {});
       });
       box.appendChild(sendFix);
       body.appendChild(box);
@@ -1239,7 +1356,7 @@
       }
     }
 
-    function showTranscript(bubble, userText, typed) {
+    function showTranscript(bubble, userText, typed, heard) {
       const loading = bubble.querySelector(".msg-loading");
       const node = bubble.querySelector(".transcript");
       const spoken = (userText || "").trim();
@@ -1257,6 +1374,13 @@
         loading.classList.remove("msg-loading");
       }
       if (node) node.textContent = note ? "گفتار: " + rest : rest;
+      const raw = (heard || "").trim();
+      if (raw && raw !== rest) {
+        const line = document.createElement("div");
+        line.className = "heard";
+        line.textContent = "شنیده شد: " + raw;
+        node?.insertAdjacentElement("afterend", line);
+      }
     }
 
     function voiceSelection() {
@@ -1316,7 +1440,7 @@
       );
       if (blob && blob.size) await revealCleanVoice(bubble);
       else await paintChat();
-      showSendLoading(bubble, blob && blob.size ? "در حال تبدیل صدا به متن…" : "در حال ارسال…");
+      showSendLoading(bubble, blob && blob.size ? "در حال تبدیل صدا به متن و اصلاح جمله…" : "در حال ارسال…");
       try {
         let res;
         let data;
@@ -1333,14 +1457,22 @@
           res = await fetch("/v1/voice", { method: "POST", body: fd });
           data = await res.json().catch(() => ({}));
           if (!res.ok) throw errorDetail(data, res);
-          showTranscript(bubble, data.user_text, message);
+          showTranscript(bubble, data.corrected_text || data.user_text, message, data.heard_text);
           const meta = bubble.querySelector(".meta");
           if (meta) {
             const sttName = sttModelEl.selectedOptions[0]?.textContent || "STT";
-            meta.textContent = (data.provider || selection.provider) + " · " + sttName;
+            const llmName = data.llm_model || selection.llm_model;
+            meta.textContent = (data.provider || selection.provider) + " · " + sttName + " · " + llmName;
           }
-          if (data.needs_clarification && data.unclear && data.unclear.length) {
+          if (data.needs_clarification && data.suggestions && data.suggestions.length) {
             showHearingFix(bubble, data);
+            if (data.assistant_text) {
+              appendMessage(
+                "bot",
+                data.assistant_text,
+                (data.provider || selection.provider) + " · " + (data.llm_model || selection.llm_model)
+              );
+            }
             return;
           }
         } else {
@@ -1381,6 +1513,15 @@
         inputEl.focus();
       }
     }
+
+    hearBtn.addEventListener("click", toggleHearVoice);
+    playVoiceBtn.addEventListener("click", toggleHearVoice);
+    previewAudio.addEventListener("play", syncHearControl);
+    previewAudio.addEventListener("pause", syncHearControl);
+    previewAudio.addEventListener("ended", () => {
+      previewAudio.currentTime = 0;
+      syncHearControl();
+    });
 
     sendBtn.addEventListener("click", sendMessage);
     inputEl.addEventListener("keydown", (e) => {
@@ -1423,6 +1564,10 @@
         syncAttach();
         return;
       }
+      presentRecording(blob, durationMs);
+    }
+
+    function presentRecording(blob, durationMs) {
       if (previewUrl) {
         URL.revokeObjectURL(previewUrl);
         previewUrl = null;
@@ -1435,7 +1580,7 @@
       let statusMsg =
         "صدا آماده است (" +
         formatDuration(durationMs) +
-        "). متن را بنویسید و ارسال کنید، یا فقط همین صدا را بفرستید.";
+        "). قبل از ارسال «شنیدن صدا» را بزنید.";
       if (!speechHeard || peakInputLevel < 8) {
         voiceStatus.classList.add("weak");
         statusMsg +=

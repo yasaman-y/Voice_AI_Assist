@@ -223,6 +223,9 @@ async def voice_turn(
             for item in (result.unclear or [])
         ],
         tts_error=result.tts_error,
+        heard_text=result.heard_text,
+        corrected_text=result.corrected_text,
+        suggestions=result.suggestions or [],
     )
 
 

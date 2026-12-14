@@ -1,4 +1,4 @@
-from voice_assist.llm.hearing_check import parse_hearing_review
+from voice_assist.llm.hearing_check import parse_hearing_review, parse_transcript_correction
 
 
 def test_parse_hearing_review_keeps_a_meaningless_word():
@@ -30,6 +30,22 @@ def test_parse_hearing_review_keeps_a_full_sentence_from_the_model():
 
 def test_parse_hearing_review_ignores_a_clear_sentence():
     assert parse_hearing_review('{"unclear":[]}', "فردا ساعت پنج رزرو کن") == []
+
+
+def test_parse_transcript_correction_keeps_the_best_sentence_and_other_readings():
+    raw = """{"corrected":"می‌خوام برای اوکی خیر رزرو کنم","alternatives":[
+      "می‌خوام برای اوکی خیر رزرو کنم",
+      "می‌خوام برای اتاق خیر رزرو کنم"
+    ]}"""
+    found = parse_transcript_correction(raw, "می‌خوام برای اتوخیر رزرو کنم")
+    assert found.corrected == "می‌خوام برای اوکی خیر رزرو کنم"
+    assert found.alternatives == ["می‌خوام برای اتاق خیر رزرو کنم"]
+
+
+def test_parse_transcript_correction_uses_the_heard_sentence_when_json_is_empty():
+    found = parse_transcript_correction("{}", "فردا ساعت پنج")
+    assert found.corrected == "فردا ساعت پنج"
+    assert found.alternatives == []
 
 
 def test_parse_hearing_review_drops_words_missing_from_the_transcript():
