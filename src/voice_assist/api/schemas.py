@@ -11,6 +11,17 @@ class LlmModelOption(BaseModel):
     tier: str
 
 
+class SpeechChoice(BaseModel):
+    id: str
+    label: str
+    source: str
+    license: str
+    ready: bool
+    notes: str = ""
+    hosted: bool = False
+    unavailable_reason: str = ""
+
+
 class ProviderConfig(BaseModel):
     configured: bool
     llm: bool
@@ -18,6 +29,10 @@ class ProviderConfig(BaseModel):
     tts: bool
     default_model: str
     models: list[LlmModelOption]
+    stt_model: str = ""
+    stt_label: str = ""
+    tts_model: str = ""
+    tts_label: str = ""
 
 
 class ChatRequest(BaseModel):
@@ -32,6 +47,13 @@ class ChatRequest(BaseModel):
         default=None,
         description="Chat model id from /v1/config (light models recommended)",
     )
+    stt_model: str | None = Field(default=None, description="Speech catalog id for speech-to-text")
+    tts_model: str | None = Field(default=None, description="Speech catalog id for text-to-speech")
+
+
+class UnclearWordOption(BaseModel):
+    word: str
+    suggestions: list[str]
 
 
 class ChatResponse(BaseModel):
@@ -42,6 +64,9 @@ class ChatResponse(BaseModel):
     audio_play_key: str | None = None
     provider: str | None = None
     llm_model: str | None = None
+    needs_clarification: bool = False
+    unclear: list[UnclearWordOption] = []
+    tts_error: str | None = None
 
 
 class VoiceMessageRequest(BaseModel):
@@ -50,9 +75,15 @@ class VoiceMessageRequest(BaseModel):
     caller_phone: str | None = None
     provider: AiProviderChoice | None = None
     llm_model: str | None = None
+    stt_model: str | None = None
+    tts_model: str | None = None
 
 
 class ClientConfigResponse(BaseModel):
     default_provider: str
     default_llm_model: str | None = None
+    default_stt_model: str | None = None
+    default_tts_model: str | None = None
+    stt_models: list[SpeechChoice] = []
+    tts_models: list[SpeechChoice] = []
     providers: dict[str, ProviderConfig]

@@ -171,6 +171,47 @@ def default_light_model(provider: AiProvider, settings: Settings) -> str:
     return LLM_MODEL_CATALOG[provider][0].id
 
 
+def ui_stt_choice(provider: AiProvider, settings: Settings) -> tuple[str, str]:
+    """Speech-to-text model the voice button will actually use for this provider."""
+    from voice_assist.config.gemini_models import GEMINI_RECOMMENDED_CHAT
+    from voice_assist.config.settings import apply_provider_choice
+
+    if provider == "openai" and settings.gemini_api_key.strip():
+        return GEMINI_RECOMMENDED_CHAT, "Gemini 3.5 Flash-Lite"
+    runtime = apply_provider_choice(settings, provider)
+    model = runtime.resolved_stt_model()
+    if runtime.stt_provider == "groq":
+        label = "Whisper Large v3" if "large" in model else model
+        return model, label
+    if runtime.stt_provider == "gemini":
+        label = "Gemini 3.5 Flash-Lite" if model == GEMINI_RECOMMENDED_CHAT else model
+        return model, label
+    if runtime.stt_provider == "openai":
+        label = "Whisper" if model == "whisper-1" else model
+        return model, label
+    return model, model
+
+
+def ui_tts_choice(provider: AiProvider, settings: Settings) -> tuple[str, str]:
+    """Text-to-speech model that speaks the reply for this provider."""
+    from voice_assist.config.settings import apply_provider_choice
+
+    # A voice turn sent as OpenAI is handled by Gemini when that key exists.
+    if provider == "openai" and settings.gemini_api_key.strip():
+        runtime = apply_provider_choice(settings, "gemini")
+    else:
+        runtime = apply_provider_choice(settings, provider)
+    model = runtime.resolved_tts_model()
+    speaker = runtime.resolved_tts_provider()
+    if speaker == "gemini":
+        label = "Gemini 2.5 Flash TTS" if "2.5-flash" in model else model
+        return model, label
+    if speaker == "openai":
+        label = "GPT-4o mini TTS" if model == "gpt-4o-mini-tts" else model
+        return model, label
+    return model, model
+
+
 def catalog_for_provider(provider: AiProvider, settings: Settings) -> list[LlmModelOption]:
     return list(LLM_MODEL_CATALOG[provider])
 

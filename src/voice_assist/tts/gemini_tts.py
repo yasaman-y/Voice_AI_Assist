@@ -2,6 +2,7 @@ import asyncio
 import base64
 
 from voice_assist.config.settings import Settings
+from voice_assist.tts.persian_text import normalize_persian_for_tts
 
 
 class GeminiTTS:
@@ -37,4 +38,4 @@ class GeminiTTS:
         raise RuntimeError("Gemini TTS returned no audio; try OPENAI for TTS or another gemini_tts_model")
 
     async def synthesize(self, text: str) -> bytes:
-        return await asyncio.to_thread(self._synthesize_sync, text)
+        return await asyncio.to_thread(self._synthesize_sync, normalize_persian_for_tts(text))

@@ -3,11 +3,20 @@ from openai import AsyncOpenAI
 from voice_assist.config.settings import Settings
 from voice_assist.providers.clients import build_llm_client, build_stt_client, build_tts_client
 from voice_assist.stt.base import SpeechToTextProvider
+from voice_assist.stt.cloud import CloudSpeechToText
 from voice_assist.stt.gemini_stt import GeminiSTT
 from voice_assist.stt.openai_whisper import OpenAIWhisperSTT
+from voice_assist.stt.open_weights import OpenWeightsSTT
 from voice_assist.tts.base import TextToSpeechProvider
+from voice_assist.tts.cloud import CloudTextToSpeech
 from voice_assist.tts.gemini_tts import GeminiTTS
 from voice_assist.tts.openai_tts import OpenAITTS
+from voice_assist.tts.open_weights import OpenWeightsTTS
+
+_CLOUD_STT = frozenset(
+    {"deepgram", "assemblyai", "speechmatics", "soniox", "azure", "google", "amazon"}
+)
+_CLOUD_TTS = frozenset({"elevenlabs", "azure", "sonex"})
 
 
 class ProviderRegistry:
@@ -18,15 +27,25 @@ class ProviderRegistry:
         self.llm_client: AsyncOpenAI = build_llm_client(settings)
 
     def create_stt(self) -> SpeechToTextProvider:
-        if self.settings.stt_provider == "gemini":
+        backend = self.settings.resolved_speech_stt_backend()
+        if backend == "local":
+            return OpenWeightsSTT(self.settings)
+        if backend == "gemini":
             return GeminiSTT(self.settings)
+        if backend in _CLOUD_STT:
+            return CloudSpeechToText(self.settings)
         client = build_stt_client(self.settings)
         assert client is not None
         return OpenAIWhisperSTT(self.settings, client)
 
     def create_tts(self) -> TextToSpeechProvider:
-        if self.settings.resolved_tts_provider() == "gemini":
+        backend = self.settings.resolved_speech_tts_backend()
+        if backend == "local":
+            return OpenWeightsTTS(self.settings)
+        if backend == "gemini":
             return GeminiTTS(self.settings)
+        if backend in _CLOUD_TTS:
+            return CloudTextToSpeech(self.settings)
         client = build_tts_client(self.settings)
         assert client is not None
         return OpenAITTS(self.settings, client)

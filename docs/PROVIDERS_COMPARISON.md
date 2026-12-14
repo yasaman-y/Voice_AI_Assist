@@ -28,4 +28,19 @@ Groq and Gemini **chat** use the OpenAI Python SDK with different `base_url`. Ge
 
 **Recommendation for 3 weeks:** ship pipeline + Twilio `<Gather>` or recorded prompts in week 2; evaluate Vapi or Realtime in week 3 only if stakeholders require interruption.
 
-**Persian:** confirm STT on real user audio early; TTS voice brand matters for trust on payments/booking.
+**Persian STT:** self-host BuzzASR for general accuracy, Whisper medium SPS for casual speech, and Nemotron podcast for conversational streaming. In the cloud, Soniox is the low-cost realtime choice and Speechmatics is the dialect/batch choice.
+
+**Persian TTS:** ElevenLabs v3/v4 or Azure Dilara/Farid when you can call an API. Locally, ParsVoice clones a voice and Piper (gyro, amir, ganji, ganji_adabi, magnoliasis, reza_ibrahim, plus Mana) runs on CPU. Pair Piper with [Piper-with-LCA-Phonemizer](https://github.com/MahtaFetrat/Piper-with-LCA-Phonemizer) for the ezafe. Google Cloud TTS and Amazon Polly have no built-in Persian voice. `gpt-4o-mini-tts` and `tts-1` shut down on 6 Jan 2027.
+
+Every TTS call folds Arabic `ي`/`ك` to Persian `ی`/`ک` and keeps the half-space (ZWNJ). For a conversational voice, write the spoken forms yourself (`می‌خوام` rather than `می‌خواهم`).
+
+## Persian speech models
+
+Open weights run on this machine. Proprietary rows are HTTP APIs and stay disabled until their key is set.
+
+| Role | Open weights | Proprietary API |
+|------|----------------|-----------------|
+| STT | BuzzASR/persian (about 4.7% CER), Whisper turbo and medium/small SPS, Parakeet CTC, Nemotron streaming plus the podcast fine-tune, SeamlessM4T v2, Wav2Vec2 ShEMO | Soniox, Speechmatics Enhanced (about 17% WER, Iranian/Dari/Tajik), Deepgram Nova-3, AssemblyAI Universal, OpenAI transcribe, Azure, Google Chirp 2 |
+| TTS | Piper `fa_IR` voices and Mana, ParsVoice XTTS (MIT weights, CC BY-NC data), Audio8 (Apache 2.0, early), MMS-TTS (CC-BY-NC) | ElevenLabs v3/v4 only, Azure Dilara and Farid, Gemini preview, OpenAI `gpt-4o-mini-tts` until 6 Jan 2027, Sonex Pāṇini |
+
+`gpt-realtime-2.1-mini` is listed and disabled: it is a full-duplex session, not the one-shot speech endpoint.

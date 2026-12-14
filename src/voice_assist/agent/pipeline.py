@@ -2,6 +2,7 @@ import logging
 from dataclasses import dataclass
 
 from voice_assist.llm.booking_agent import BookingAgent
+from voice_assist.providers.errors import SpeechProviderError
 
 _log = logging.getLogger("voice_assist.pipeline")
 from voice_assist.stt.base import SpeechToTextProvider
@@ -13,6 +14,19 @@ class TurnResult:
     user_text: str
     assistant_text: str
     assistant_audio: bytes | None = None
+
+
+def compose_user_message(transcript: str, note: str | None = None) -> str:
+    """One turn can include typed text, speech, or both."""
+    spoken = (transcript or "").strip()
+    written = (note or "").strip()
+    if written and spoken:
+        return f"{written}\n\nمتن گفتار: {spoken}"
+    if spoken:
+        return spoken
+    if written:
+        return written
+    raise ValueError("صدایی تشخیص داده نشد و متنی هم نوشته نشده.")
 
 
 class VoicePipeline:
@@ -30,18 +44,37 @@ class VoicePipeline:
         self._agent = agent
         self._tts = tts
         self._synthesize = synthesize_audio
+        self.last_tts_error: str | None = None
 
     async def _maybe_synthesize(self, assistant_text: str) -> bytes | None:
+        self.last_tts_error = None
         if not self._synthesize:
             return None
         try:
             return await self._tts.synthesize(assistant_text)
+        except SpeechProviderError as exc:
+            self.last_tts_error = str(exc)
+            _log.warning("TTS failed (%s); reply will be text-only.", exc)
+            return None
         except Exception as exc:
             _log.warning("TTS failed (%s); reply will be text-only.", exc)
             return None
 
-    async def process_audio_turn(self, audio_bytes: bytes, *, mime_type: str = "audio/wav") -> TurnResult:
-        user_text = await self._stt.transcribe(audio_bytes, mime_type=mime_type)
+    async def transcribe(self, audio_bytes: bytes, *, mime_type: str = "audio/wav") -> str:
+        return await self._stt.transcribe(audio_bytes, mime_type=mime_type)
+
+    async def synthesize(self, assistant_text: str) -> bytes | None:
+        return await self._maybe_synthesize(assistant_text)
+
+    async def process_audio_turn(
+        self,
+        audio_bytes: bytes,
+        *,
+        mime_type: str = "audio/wav",
+        accompanying_text: str | None = None,
+    ) -> TurnResult:
+        transcript = await self._stt.transcribe(audio_bytes, mime_type=mime_type)
+        user_text = compose_user_message(transcript, accompanying_text)
         assistant_text = await self._agent.reply(user_text)
         audio_out = await self._maybe_synthesize(assistant_text)
         return TurnResult(user_text=user_text, assistant_text=assistant_text, assistant_audio=audio_out)

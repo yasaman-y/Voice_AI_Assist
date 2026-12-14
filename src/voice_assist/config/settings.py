@@ -63,6 +63,37 @@ class Settings(BaseSettings):
     openrouter_base_url: str = "https://openrouter.ai/api/v1"
     openrouter_model: str = "deepseek/deepseek-v4.1-flash:free"
 
+    # Persian speech catalog (empty = keep the provider's current STT/TTS).
+    speech_stt_id: str = ""
+    speech_stt_backend: str = ""
+    speech_stt_model: str = ""
+    speech_stt_family: str = ""
+    speech_language: str = ""
+    speech_tts_id: str = ""
+    speech_tts_backend: str = ""
+    speech_tts_model: str = ""
+    speech_tts_family: str = ""
+    speech_tts_voice: str = ""
+
+    deepgram_api_key: str = ""
+    assemblyai_api_key: str = ""
+    speechmatics_api_key: str = ""
+    soniox_api_key: str = ""
+    elevenlabs_api_key: str = ""
+    elevenlabs_voice_id: str = "21m00Tcm4TlvDq8ikWAM"
+    azure_speech_key: str = ""
+    azure_speech_region: str = "eastus"
+    google_speech_api_key: str = ""
+    google_cloud_project: str = ""
+    aws_access_key_id: str = ""
+    aws_secret_access_key: str = ""
+    aws_region: str = "us-east-1"
+    aws_transcribe_bucket: str = ""
+    sonex_api_key: str = ""
+    sonex_voice_id: str = ""
+    local_piper_dir: str = ""
+    local_xtts_speaker_wav: str = ""
+
     crm_mode: Literal["mock", "http"] = "mock"
     crm_base_url: str = "https://api.example.com/v1"
     crm_api_key: str = ""
@@ -91,11 +122,47 @@ class Settings(BaseSettings):
         return self.openai_model
 
     def resolved_stt_model(self) -> str:
+        if self.speech_stt_model and self.speech_stt_backend in {"openai", "groq", "gemini"}:
+            if self.speech_stt_backend == "gemini":
+                return resolve_gemini_chat_model(self.speech_stt_model)
+            return self.speech_stt_model
         if self.stt_provider == "groq":
             return self.groq_stt_model
         if self.stt_provider == "gemini":
             return resolve_gemini_chat_model(self.gemini_stt_model)
         return self.openai_stt_model
+
+    def resolved_speech_stt_backend(self) -> str:
+        return self.speech_stt_backend or self.stt_provider
+
+    def resolved_speech_tts_backend(self) -> str:
+        return self.speech_tts_backend or self.resolved_tts_provider()
+
+    def speech_backend_ready(self, backend: str) -> bool:
+        if backend == "local":
+            return True
+        if backend == "google":
+            return bool(self.google_speech_api_key.strip() and self.google_cloud_project.strip())
+        if backend == "amazon":
+            return bool(
+                self.aws_access_key_id.strip()
+                and self.aws_secret_access_key.strip()
+                and self.aws_transcribe_bucket.strip()
+            )
+        keys = {
+            "openai": self.openai_api_key,
+            "groq": self.groq_api_key,
+            "gemini": self.gemini_api_key,
+            "deepgram": self.deepgram_api_key,
+            "assemblyai": self.assemblyai_api_key,
+            "speechmatics": self.speechmatics_api_key,
+            "soniox": self.soniox_api_key,
+            "azure": self.azure_speech_key,
+            "elevenlabs": self.elevenlabs_api_key,
+            "sonex": self.sonex_api_key,
+        }
+        key = keys.get(backend)
+        return bool(key and key.strip())
 
     def resolved_tts_provider(self) -> AiProvider:
         if self.tts_provider == "groq":
@@ -106,6 +173,8 @@ class Settings(BaseSettings):
         return self.tts_provider
 
     def resolved_tts_model(self) -> str:
+        if self.speech_tts_model and self.speech_tts_backend in {"openai", "gemini"}:
+            return self.speech_tts_model
         provider = self.resolved_tts_provider()
         if provider == "gemini":
             return self.gemini_tts_model
@@ -125,6 +194,8 @@ class Settings(BaseSettings):
         return bool(self.gemini_api_key.strip())
 
     def has_stt_credentials(self) -> bool:
+        if self.speech_stt_backend:
+            return self.speech_backend_ready(self.speech_stt_backend)
         if self.stt_provider == "openai":
             return bool(self.openai_api_key.strip())
         if self.stt_provider == "groq":
@@ -136,6 +207,17 @@ class Settings(BaseSettings):
         if provider == "openai":
             return bool(self.openai_api_key.strip())
         return bool(self.gemini_api_key.strip())
+
+    def speech_output_enabled(self) -> bool:
+        """Skip Gemini preview TTS: the API rejects speechConfig and returns no audio."""
+        backend = self.resolved_speech_tts_backend()
+        if backend == "gemini":
+            return False
+        if backend == "local":
+            return True
+        if self.speech_tts_backend:
+            return self.speech_backend_ready(backend)
+        return self.has_tts_credentials()
 
 
 def apply_provider_choice(settings: Settings, provider: AiProvider | None) -> Settings:

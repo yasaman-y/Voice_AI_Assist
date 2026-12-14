@@ -1,0 +1,37 @@
+from voice_assist.llm.hearing_check import parse_hearing_review
+
+
+def test_parse_hearing_review_keeps_a_meaningless_word():
+    raw = """```json
+{"unclear":[
+  {"word":"اتوخیر","suggestions":["اوکی خیر","نه خیر","اتاق خیر","اتاق خیر"]},
+  {"word":"نیست","suggestions":["هست","بود"]}
+]}
+```"""
+    found = parse_hearing_review(raw, "می‌خوام برای اتوخیر رزرو کنم")
+    assert len(found) == 1
+    assert found[0].word == "اتوخیر"
+    assert found[0].suggestions == [
+        "می‌خوام برای اوکی خیر رزرو کنم",
+        "می‌خوام برای نه خیر رزرو کنم",
+        "می‌خوام برای اتاق خیر رزرو کنم",
+    ]
+
+
+def test_parse_hearing_review_keeps_a_full_sentence_from_the_model():
+    raw = """{"unclear":[{"word":"اتوخیر","suggestions":[
+      "می‌خوام برای اوکی خیر رزرو کنم",
+      "می‌خوام نه خیر رزرو کنم"
+    ]}]}"""
+    found = parse_hearing_review(raw, "می‌خوام برای اتوخیر رزرو کنم")
+    assert found[0].suggestions[0] == "می‌خوام برای اوکی خیر رزرو کنم"
+    assert found[0].suggestions[1] == "می‌خوام نه خیر رزرو کنم"
+
+
+def test_parse_hearing_review_ignores_a_clear_sentence():
+    assert parse_hearing_review('{"unclear":[]}', "فردا ساعت پنج رزرو کن") == []
+
+
+def test_parse_hearing_review_drops_words_missing_from_the_transcript():
+    raw = '{"unclear":[{"word":"اتوخیر","suggestions":["اوکی خیر","نه خیر"]}]}'
+    assert parse_hearing_review(raw, "فردا ساعت پنج") == []

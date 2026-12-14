@@ -65,6 +65,8 @@ Set `LLM_PROVIDER`, `STT_PROVIDER`, and `TTS_PROVIDER` independently in `.env`.
 Groq keys: [console.groq.com/keys](https://console.groq.com/keys). Gemini: Google AI Studio API key.
 See `docs/PROVIDERS_COMPARISON.md`.
 
+The voice page also lists Persian speech models separately from the chat model. Open weights (BuzzASR, Whisper fine-tunes, NeMo, Piper, MMS, ParsVoice, and the others in the research list) run locally when their libraries and files are installed. Cloud APIs (Deepgram Nova-3, AssemblyAI Universal, Speechmatics, Soniox, Azure, Google Chirp, Amazon Transcribe, ElevenLabs v3/v4, Sonex Pāṇini, plus the OpenAI transcribe/TTS models) run when the matching key in `.env.example` is set.
+
 ## Logs
 
 On `serve`, logs are written under `logs/`:

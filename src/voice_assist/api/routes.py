@@ -5,8 +5,10 @@ from voice_assist.api.schemas import (
     ChatRequest,
     ChatResponse,
     ClientConfigResponse,
+    UnclearWordOption,
     LlmModelOption,
     ProviderConfig,
+    SpeechChoice,
     VoiceMessageRequest,
 )
 from voice_assist.agent.voice_assistant import VoiceAssistant
@@ -19,6 +21,17 @@ from voice_assist.api.errors import (
 from voice_assist.config.models_catalog import (
     catalog_for_provider,
     default_light_model,
+    ui_stt_choice,
+    ui_tts_choice,
+)
+from voice_assist.config.speech_catalog import (
+    STT_MODELS,
+    TTS_MODELS,
+    apply_speech_models,
+    default_stt_catalog_id,
+    default_tts_catalog_id,
+    speech_ready,
+    speech_unavailable_reason,
 )
 from voice_assist.config.settings import (
     ALLOWED_UI_PROVIDERS,
@@ -38,6 +51,8 @@ def _runtime_from_request(
     settings: Settings,
     provider: str | None,
     llm_model: str | None,
+    stt_model: str | None = None,
+    tts_model: str | None = None,
 ) -> Settings:
     from voice_assist.config.settings import AiProvider
 
@@ -48,7 +63,23 @@ def _runtime_from_request(
         from voice_assist.config.models_catalog import apply_llm_model_override
 
         runtime = apply_llm_model_override(runtime, llm_model)
-    return runtime
+    return apply_speech_models(runtime, stt_model or None, tts_model or None)
+
+
+def _speech_choices(models, settings: Settings) -> list[SpeechChoice]:
+    return [
+        SpeechChoice(
+            id=model.id,
+            label=model.label,
+            source=model.source,
+            license=model.license,
+            ready=speech_ready(model, settings),
+            notes=model.notes,
+            hosted=model.hosted,
+            unavailable_reason=speech_unavailable_reason(model, settings),
+        )
+        for model in models
+    ]
 
 
 @router.get("/config", response_model=ClientConfigResponse)
@@ -61,6 +92,8 @@ async def client_config(settings: Settings = Depends(get_settings_dep)) -> Clien
         s = apply_provider_choice(settings, pname)
         default_model = default_light_model(pname, s)
         models = catalog_for_provider(pname, s)
+        stt_model, stt_label = ui_stt_choice(pname, settings)
+        tts_model, tts_label = ui_tts_choice(pname, settings)
         providers[name] = ProviderConfig(
             configured=s.has_llm_credentials(),
             llm=s.has_llm_credentials(),
@@ -68,6 +101,10 @@ async def client_config(settings: Settings = Depends(get_settings_dep)) -> Clien
             tts=s.has_tts_credentials(),
             default_model=default_model,
             models=[LlmModelOption(id=m.id, label=m.label, tier=m.tier) for m in models],
+            stt_model=stt_model,
+            stt_label=stt_label,
+            tts_model=tts_model,
+            tts_label=tts_label,
         )
 
     env_choice = apply_provider_choice(settings, settings.llm_provider)
@@ -80,6 +117,10 @@ async def client_config(settings: Settings = Depends(get_settings_dep)) -> Clien
     return ClientConfigResponse(
         default_provider=default_prov,
         default_llm_model=default_llm,
+        default_stt_model=default_stt_catalog_id(default_prov, settings),
+        default_tts_model=default_tts_catalog_id(default_prov, settings),
+        stt_models=_speech_choices(STT_MODELS, settings),
+        tts_models=_speech_choices(TTS_MODELS, settings),
         providers=providers,
     )
 
@@ -90,7 +131,10 @@ async def chat(
     assistant: VoiceAssistant = Depends(get_assistant),
     settings: Settings = Depends(get_settings_dep),
 ) -> ChatResponse:
-    runtime = _runtime_from_request(settings, body.provider, body.llm_model)
+    try:
+        runtime = _runtime_from_request(settings, body.provider, body.llm_model, body.stt_model, body.tts_model)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     ensure_llm_credentials(runtime)
     try:
         result = await assistant.handle_text(
@@ -99,6 +143,8 @@ async def chat(
             caller_phone=body.caller_phone,
             provider=body.provider,
             llm_model=body.llm_model,
+            stt_model=body.stt_model,
+            tts_model=body.tts_model,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -112,6 +158,7 @@ async def chat(
         audio_play_key=result.audio_play_key,
         provider=_provider_label(settings, body.provider),
         llm_model=result.llm_model,
+        tts_error=result.tts_error,
     )
 
 
@@ -122,6 +169,9 @@ async def voice_turn(
     caller_phone: str | None = Form(None),
     provider: str | None = Form(None),
     llm_model: str | None = Form(None),
+    stt_model: str | None = Form(None),
+    tts_model: str | None = Form(None),
+    text: str | None = Form(None),
     assistant: VoiceAssistant = Depends(get_assistant),
     settings: Settings = Depends(get_settings_dep),
 ) -> ChatResponse:
@@ -136,7 +186,10 @@ async def voice_turn(
 
         if llm_model not in allowed_llm_model_ids(prov):  # type: ignore[arg-type]
             llm_model = None
-    runtime = _runtime_from_request(settings, prov, llm_model)
+    try:
+        runtime = _runtime_from_request(settings, prov, llm_model, stt_model, tts_model)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     ensure_llm_credentials(runtime)
     ensure_stt_credentials(runtime)
     try:
@@ -147,6 +200,10 @@ async def voice_turn(
             caller_phone=caller_phone,
             provider=prov,  # type: ignore[arg-type]
             llm_model=llm_model,
+            stt_model=stt_model,
+            tts_model=tts_model,
+            accompanying_text=text,
+            review_hearing=True,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -160,6 +217,12 @@ async def voice_turn(
         audio_play_key=result.audio_play_key,
         provider=_provider_label(settings, prov),
         llm_model=result.llm_model,
+        needs_clarification=result.needs_clarification,
+        unclear=[
+            UnclearWordOption(word=item.word, suggestions=item.suggestions)
+            for item in (result.unclear or [])
+        ],
+        tts_error=result.tts_error,
     )
 
 
@@ -169,7 +232,12 @@ async def voice_message(
     assistant: VoiceAssistant = Depends(get_assistant),
     settings: Settings = Depends(get_settings_dep),
 ) -> ChatResponse:
-    runtime = _runtime_from_request(settings, body.provider, body.llm_model)
+    try:
+        runtime = _runtime_from_request(
+            settings, body.provider, body.llm_model, body.stt_model, body.tts_model
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     ensure_llm_credentials(runtime)
     try:
         result = await assistant.handle_voice_message_url(
@@ -178,6 +246,8 @@ async def voice_message(
             caller_phone=body.caller_phone,
             provider=body.provider,
             llm_model=body.llm_model,
+            stt_model=body.stt_model,
+            tts_model=body.tts_model,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -191,4 +261,5 @@ async def voice_message(
         audio_play_key=result.audio_play_key,
         provider=_provider_label(settings, body.provider),
         llm_model=result.llm_model,
+        tts_error=result.tts_error,
     )

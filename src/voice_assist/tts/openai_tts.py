@@ -1,6 +1,7 @@
 from openai import AsyncOpenAI
 
 from voice_assist.config.settings import Settings
+from voice_assist.tts.persian_text import normalize_persian_for_tts
 
 
 class OpenAITTS:
@@ -12,6 +13,6 @@ class OpenAITTS:
         response = await self._client.audio.speech.create(
             model=self._settings.resolved_tts_model(),
             voice=self._settings.openai_tts_voice,
-            input=text,
+            input=normalize_persian_for_tts(text),
         )
         return response.content

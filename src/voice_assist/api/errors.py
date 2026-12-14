@@ -34,8 +34,10 @@ def ensure_llm_model(runtime: Settings, llm_model: str | None) -> None:
 def ensure_stt_credentials(runtime: Settings) -> None:
     if runtime.has_stt_credentials():
         return
-    provider = runtime.stt_provider
-    env_key = _KEY_ENV.get(provider, "API key")
+    from voice_assist.config.speech_catalog import SPEECH_KEY_ENV
+
+    provider = runtime.resolved_speech_stt_backend()
+    env_key = SPEECH_KEY_ENV.get(provider) or _KEY_ENV.get(provider, "API key")  # type: ignore[arg-type]
     raise HTTPException(
         status_code=400,
         detail=f"STT provider '{provider}' has no API key. Set {env_key} in .env and restart.",
@@ -108,6 +110,11 @@ def http_exception_from_llm_error(exc: Exception) -> HTTPException | None:
 
 
 def raise_llm_http_or_log(exc: Exception) -> None:
+    from voice_assist.providers.errors import SpeechProviderError
+
+    if isinstance(exc, SpeechProviderError):
+        _log.warning("Speech provider: %s", exc)
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
     log_error_full(_log, "Assistant/LLM request failed", exc)
     _log.debug("Full error dump:\n%s", format_exception_full(exc))
 

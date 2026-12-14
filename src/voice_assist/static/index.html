@@ -29,7 +29,7 @@
     }
     .shell {
       width: 100%;
-      max-width: 720px;
+      max-width: 960px;
       background: var(--panel);
       border: 1px solid var(--border);
       border-radius: 16px;
@@ -53,6 +53,23 @@
       flex-wrap: wrap;
       gap: .5rem .75rem;
       align-items: center;
+      justify-content: flex-end;
+    }
+    .voice-models {
+      flex-basis: 100%;
+      display: flex;
+      flex-direction: column;
+      gap: .2rem;
+      margin: 0;
+      font-size: .8rem;
+      line-height: 1.45;
+    }
+    .voice-models p { margin: 0; }
+    .voice-models .role {
+      color: #93c5fd;
+    }
+    .voice-models .note {
+      color: var(--muted);
     }
     header h1 {
       margin: 0;
@@ -75,6 +92,7 @@
       border: 1px solid var(--border);
       border-radius: 8px;
       padding: .4rem .6rem;
+      max-width: 16rem;
     }
     #chat {
       flex: 1;
@@ -126,6 +144,48 @@
     @keyframes pulse { 50% { opacity: .7; } }
     .hint { font-size: .75rem; color: var(--muted); text-align: center; }
     audio { width: 100%; margin-top: .35rem; }
+    .msg-loading {
+      display: inline-flex;
+      align-items: center;
+      gap: .45rem;
+      margin-top: .45rem;
+      color: var(--muted);
+      font-size: .8rem;
+    }
+    .msg-loading .spin {
+      width: 14px;
+      height: 14px;
+      border: 2px solid #334155;
+      border-top-color: #93c5fd;
+      border-radius: 50%;
+      animation: spin .7s linear infinite;
+      flex: 0 0 auto;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .hearing-fix {
+      margin-top: .55rem;
+      display: flex;
+      flex-direction: column;
+      gap: .55rem;
+    }
+    .hearing-fix p { margin: 0; font-size: .8rem; color: #fde68a; }
+    .suggest-row { display: flex; flex-direction: column; align-items: stretch; gap: .35rem; }
+    .suggest-row button.choice {
+      background: #1e293b;
+      border: 1px solid #475569;
+      color: #e8eef7;
+      border-radius: 10px;
+      padding: .45rem .7rem;
+      font-size: .82rem;
+      font-weight: 500;
+      text-align: right;
+      white-space: normal;
+      line-height: 1.45;
+    }
+    .suggest-row button.choice[aria-pressed="true"] {
+      background: #1d4ed8;
+      border-color: #60a5fa;
+    }
     .voice-panel {
       display: none;
       flex-direction: column;
@@ -186,21 +246,65 @@
       height: 1.1rem;
       accent-color: var(--accent);
     }
-    .switch-row {
-      display: flex;
+    .voice-attach {
+      display: none;
       gap: .5rem;
-      flex-wrap: wrap;
+      align-items: center;
     }
-    .switch-row button {
-      flex: 1;
-      min-width: 11rem;
-      background: #374151;
-      font-size: .8rem;
-      padding: .45rem .65rem;
+    .voice-attach.show { display: flex; }
+    .voice-attach audio { flex: 1; margin: 0; height: 36px; }
+    .voice-attach button { padding: .4rem .7rem; font-size: .8rem; }
+    #mic.mode-open { box-shadow: inset 0 0 0 1px #93c5fd; }
+    #cancel-voice { width: 100%; background: #374151; }
+    .rec-controls {
+      display: flex;
+      justify-content: center;
+      gap: 1.25rem;
+      padding: .15rem 0 .1rem;
     }
-    .switch-row button.ready {
-      background: #1e3a5f;
-      box-shadow: inset 0 0 0 1px var(--accent);
+    .rec-item {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: .3rem;
+      min-width: 3.2rem;
+      font-size: .72rem;
+      color: var(--muted);
+    }
+    .rec-btn {
+      width: 3rem;
+      height: 3rem;
+      border-radius: 999px;
+      background: #243044;
+      display: grid;
+      place-items: center;
+      padding: 0;
+    }
+    .rec-btn:disabled { opacity: .35; }
+    .rec-dot {
+      width: 1.15rem;
+      height: 1.15rem;
+      border-radius: 50%;
+      background: #ef4444;
+      box-shadow: 0 0 0 3px rgba(239, 68, 68, .25);
+    }
+    .rec-btn.live { background: #7f1d1d; }
+    .rec-pause-icon { display: flex; gap: 4px; }
+    .rec-pause-icon::before,
+    .rec-pause-icon::after {
+      content: "";
+      width: 4px;
+      height: 14px;
+      background: #e8eef7;
+      border-radius: 1px;
+    }
+    .rec-stop-icon::before {
+      content: "";
+      display: block;
+      width: 14px;
+      height: 14px;
+      background: #e8eef7;
+      border-radius: 2px;
     }
   </style>
 </head>
@@ -221,23 +325,36 @@
           </select>
         </label>
         <label class="provider">
-          مدل (سبک):
+          مدل گفتگو:
           <select id="llm-model"></select>
         </label>
+        <label class="provider">
+          صدا به متن:
+          <select id="stt-model" title="مدل تبدیل صدا به متن"></select>
+        </label>
+        <label class="provider">
+          متن به صدا:
+          <select id="tts-model" title="مدل تبدیل متن به صدا"></select>
+        </label>
+      </div>
+      <div id="voice-models" class="voice-models">
+        <p id="voice-note" class="note">فهرست مدل فقط پاسخ را می‌نویسد. شنیدن و گفتن با مدل‌های زیر است.</p>
+        <p id="stt-hint" class="role">مناسب تبدیل صدا به متن: …</p>
+        <p id="tts-hint" class="role">مناسب تبدیل متن به صدا: …</p>
       </div>
     </header>
     <div id="chat"></div>
     <footer>
+      <div id="voice-attach" class="voice-attach">
+        <audio id="attach-audio" controls preload="auto"></audio>
+        <button type="button" id="remove-attach" class="secondary">حذف صدا</button>
+      </div>
       <div class="row">
         <input id="input" type="text" placeholder="پیام خود را بنویسید…" autocomplete="off" />
         <button type="button" id="send">ارسال</button>
-        <button type="button" id="mic" class="secondary" title="ضبط صدا">🎤</button>
+        <button type="button" id="mic" class="secondary" title="افزودن صدا" aria-expanded="false">🎤</button>
       </div>
-      <div class="switch-row">
-        <button type="button" id="cancel-text-to-voice" class="secondary" disabled title="متن نوشته‌شده را پاک کنید و به‌جای آن صدا ضبط کنید">لغو متن و ضبط صدا</button>
-        <button type="button" id="cancel-voice-to-text" class="secondary" disabled title="پیام صوتی را کنار بگذارید و به‌جای آن متن بنویسید">لغو صدا و نوشتن متن</button>
-      </div>
-      <div id="voice-panel" class="voice-panel active" aria-live="polite">
+      <div id="voice-panel" class="voice-panel" aria-live="polite">
         <div class="mic-row">
           <label class="provider" style="flex:1;min-width:14rem">
             میکروفون:
@@ -253,17 +370,35 @@
         <div class="viz-wrap">
           <canvas id="viz" width="640" height="56" aria-hidden="true"></canvas>
         </div>
-        <p id="voice-status" class="hint">ابتدا «فعال‌سازی میکروفون» را بزنید، دستگاه درست را انتخاب کنید، بعد 🎤.</p>
+        <div class="rec-controls" role="group" aria-label="کنترل ضبط">
+          <div class="rec-item">
+            <button type="button" id="rec-start" class="rec-btn" title="شروع ضبط" aria-label="شروع ضبط">
+              <span class="rec-dot" aria-hidden="true"></span>
+            </button>
+            <span id="rec-start-label">شروع</span>
+          </div>
+          <div class="rec-item">
+            <button type="button" id="rec-pause" class="rec-btn" title="مکث" aria-label="مکث" disabled>
+              <span class="rec-pause-icon" aria-hidden="true"></span>
+            </button>
+            <span>مکث</span>
+          </div>
+          <div class="rec-item">
+            <button type="button" id="rec-stop" class="rec-btn" title="توقف" aria-label="توقف" disabled>
+              <span class="rec-stop-icon" aria-hidden="true"></span>
+            </button>
+            <span>توقف</span>
+          </div>
+        </div>
+        <p id="voice-status" class="hint">میکروفون با باز شدن این بخش آماده می‌شود تا ضبط بدون تأخیر شروع شود.</p>
         <div id="preview-row" class="preview-row">
           <audio id="preview-audio" controls preload="auto"></audio>
           <div class="preview-actions">
-            <button type="button" id="send-voice">ارسال پیام صوتی</button>
             <button type="button" id="discard-voice" class="secondary">ضبط دوباره</button>
-            <button type="button" id="preview-to-text" class="secondary">لغو و نوشتن متن</button>
           </div>
         </div>
+        <button type="button" id="cancel-voice" class="secondary">لغو و بازگشت به متن</button>
       </div>
-      <p class="hint">می‌توانید پیام صوتی را لغو کنید و متن بفرستید، یا متن را لغو کنید و به‌جای آن صدا ضبط کنید.</p>
     </footer>
   </div>
   <script>
@@ -272,6 +407,11 @@
     const inputEl = document.getElementById("input");
     const providerEl = document.getElementById("provider");
     const llmModelEl = document.getElementById("llm-model");
+    const sttModelEl = document.getElementById("stt-model");
+    const ttsModelEl = document.getElementById("tts-model");
+    const voiceNote = document.getElementById("voice-note");
+    const sttHint = document.getElementById("stt-hint");
+    const ttsHint = document.getElementById("tts-hint");
     const sendBtn = document.getElementById("send");
     const micBtn = document.getElementById("mic");
 
@@ -284,6 +424,13 @@
     let captureMute = null;
     let pcmChunks = [];
     let isCapturing = false;
+    let isPaused = false;
+    let pausedMs = 0;
+    let pauseStartedAt = 0;
+    let micReady = false;
+    let armPromise = null;
+    let preRoll = [];
+    const PRE_ROLL_SAMPLES = 48000 * 0.3;
     let analyser = null;
     let vizAnimId = null;
     let recordStartedAt = 0;
@@ -301,27 +448,85 @@
     const voiceStatus = document.getElementById("voice-status");
     const previewRow = document.getElementById("preview-row");
     const previewAudio = document.getElementById("preview-audio");
-    const sendVoiceBtn = document.getElementById("send-voice");
     const discardVoiceBtn = document.getElementById("discard-voice");
-    const cancelTextToVoiceBtn = document.getElementById("cancel-text-to-voice");
-    const cancelVoiceToTextBtn = document.getElementById("cancel-voice-to-text");
+    const attachBar = document.getElementById("voice-attach");
+    const attachAudio = document.getElementById("attach-audio");
+    const removeAttachBtn = document.getElementById("remove-attach");
+    const cancelVoiceBtn = document.getElementById("cancel-voice");
+    const recStartBtn = document.getElementById("rec-start");
+    const recPauseBtn = document.getElementById("rec-pause");
+    const recStopBtn = document.getElementById("rec-stop");
+    const recStartLabel = document.getElementById("rec-start-label");
 
     let composerBusy = false;
 
-    function updateComposerSwitches() {
-      const voiceDraft = isCapturing || !!pendingBlob;
-      const textDraft = !!inputEl.value.trim();
-      cancelVoiceToTextBtn.disabled = composerBusy || !voiceDraft;
-      cancelTextToVoiceBtn.disabled = composerBusy || !textDraft;
-      cancelVoiceToTextBtn.classList.toggle("ready", !cancelVoiceToTextBtn.disabled);
-      cancelTextToVoiceBtn.classList.toggle("ready", !cancelTextToVoiceBtn.disabled);
+    function syncAttach() {
+      const panelOpen = voicePanel.classList.contains("active");
+      const show = !!(pendingBlob && previewUrl) && !panelOpen;
+      attachBar.classList.toggle("show", show);
+      if (show && attachAudio.getAttribute("src") !== previewUrl) attachAudio.src = previewUrl;
+      if (!show) {
+        attachAudio.pause();
+        attachAudio.removeAttribute("src");
+      }
+      inputEl.placeholder = pendingBlob
+        ? "متن را اضافه کنید، یا فقط صدا را بفرستید…"
+        : "پیام خود را بنویسید…";
+      micBtn.setAttribute("aria-expanded", panelOpen ? "true" : "false");
+      updateTransport();
+    }
+
+    function updateTransport() {
+      const recording = isCapturing && !isPaused;
+      const paused = isCapturing && isPaused;
+      recStartBtn.disabled = composerBusy || recording;
+      recPauseBtn.disabled = composerBusy || !recording;
+      recStopBtn.disabled = composerBusy || !isCapturing;
+      recStartBtn.classList.toggle("live", recording);
+      const startLabel = paused ? "ادامه" : "شروع";
+      recStartLabel.textContent = startLabel;
+      recStartBtn.title = paused ? "ادامه ضبط" : "شروع ضبط";
+      recStartBtn.setAttribute("aria-label", recStartBtn.title);
+    }
+
+    function openVoiceMode() {
+      voicePanel.classList.add("active");
+      micBtn.classList.add("mode-open");
+      micBtn.title = "پنل صدا باز است";
+      micBtn.textContent = "🎤";
+      syncAttach();
+    }
+
+    function closeVoiceMode() {
+      isCapturing = false;
+      isPaused = false;
+      pcmChunks = [];
+      voicePanel.classList.remove("active");
+      micBtn.classList.remove("mode-open");
+      previewAudio.pause();
+      micBtn.textContent = "🎤";
+      micBtn.title = "افزودن صدا";
+      teardownCaptureGraph();
+      syncAttach();
+    }
+
+    function backToText() {
+      const wasRecording = isCapturing;
+      closeVoiceMode();
+      if (wasRecording) {
+        voiceStatus.classList.remove("recording", "weak");
+        voiceStatus.textContent = "ضبط لغو شد.";
+      }
+      inputEl.focus();
     }
 
     function resetMicButton() {
       micBtn.disabled = false;
       micBtn.classList.remove("recording");
       micBtn.textContent = "🎤";
-      micBtn.title = "ضبط صدا";
+      micBtn.title = voicePanel.classList.contains("active") ? "پنل صدا باز است" : "افزودن صدا";
+      isPaused = false;
+      updateTransport();
     }
 
     function abortCapture() {
@@ -365,6 +570,223 @@
       return new Blob([buffer], { type: "audio/wav" });
     }
 
+    function fftRadix2(re, im, inverse) {
+      const n = re.length;
+      for (let i = 1, j = 0; i < n; i++) {
+        let bit = n >> 1;
+        for (; j & bit; bit >>= 1) j ^= bit;
+        j ^= bit;
+        if (i < j) {
+          let swap = re[i];
+          re[i] = re[j];
+          re[j] = swap;
+          swap = im[i];
+          im[i] = im[j];
+          im[j] = swap;
+        }
+      }
+      for (let len = 2; len <= n; len <<= 1) {
+        const ang = (2 * Math.PI / len) * (inverse ? 1 : -1);
+        const wlenRe = Math.cos(ang);
+        const wlenIm = Math.sin(ang);
+        for (let i = 0; i < n; i += len) {
+          let wRe = 1;
+          let wIm = 0;
+          for (let k = 0; k < len / 2; k++) {
+            const uRe = re[i + k];
+            const uIm = im[i + k];
+            const vRe = re[i + k + len / 2] * wRe - im[i + k + len / 2] * wIm;
+            const vIm = re[i + k + len / 2] * wIm + im[i + k + len / 2] * wRe;
+            re[i + k] = uRe + vRe;
+            im[i + k] = uIm + vIm;
+            re[i + k + len / 2] = uRe - vRe;
+            im[i + k + len / 2] = uIm - vIm;
+            const nextRe = wRe * wlenRe - wIm * wlenIm;
+            wIm = wRe * wlenIm + wIm * wlenRe;
+            wRe = nextRe;
+          }
+        }
+      }
+      if (inverse) {
+        for (let i = 0; i < n; i++) {
+          re[i] /= n;
+          im[i] /= n;
+        }
+      }
+    }
+
+    function highPassVoice(input, sampleRate) {
+      const r = Math.exp((-2 * Math.PI * 100) / sampleRate);
+      const out = new Float32Array(input.length);
+      let prevX = 0;
+      let prevY = 0;
+      for (let i = 0; i < input.length; i++) {
+        const y = input[i] - prevX + r * prevY;
+        prevX = input[i];
+        prevY = y;
+        out[i] = y;
+      }
+      return out;
+    }
+
+    function rangeRms(samples, start, end) {
+      let sum = 0;
+      const count = Math.max(1, end - start);
+      for (let i = start; i < end; i++) sum += samples[i] * samples[i];
+      return Math.sqrt(sum / count);
+    }
+
+    // Remove the room-noise spectrum learned from quiet parts, then duck pauses and lift speech.
+    function clarifySentVoice(input, sampleRate) {
+      const hp = highPassVoice(input, sampleRate);
+      const n = hp.length;
+      const fftSize = 2048;
+      const hop = 512;
+      if (n < fftSize) return levelSpeech(hp);
+      const window = new Float32Array(fftSize);
+      for (let i = 0; i < fftSize; i++) {
+        window[i] = 0.5 * (1 - Math.cos((2 * Math.PI * i) / (fftSize - 1)));
+      }
+      const starts = [];
+      for (let s = 0; s + fftSize <= n; s += hop) starts.push(s);
+      const tail = n - fftSize;
+      if (starts[starts.length - 1] !== tail) starts.push(tail);
+      const frameRms = starts.map((start) => rangeRms(hp, start, start + fftSize));
+      const sorted = frameRms.slice().sort((a, b) => a - b);
+      const noiseRms = sorted[Math.floor(sorted.length * 0.2)] || 0.001;
+      const loudRms = sorted[Math.floor(sorted.length * 0.8)] || noiseRms;
+      if (loudRms < noiseRms * 2.2) return levelSpeech(hp);
+      const noiseBins = new Float32Array(fftSize / 2 + 1);
+      let noiseFrames = 0;
+      const re = new Float32Array(fftSize);
+      const im = new Float32Array(fftSize);
+      for (let f = 0; f < starts.length; f++) {
+        if (frameRms[f] > noiseRms * 1.15) continue;
+        for (let i = 0; i < fftSize; i++) {
+          re[i] = hp[starts[f] + i] * window[i];
+          im[i] = 0;
+        }
+        fftRadix2(re, im, false);
+        for (let k = 0; k <= fftSize / 2; k++) noiseBins[k] += Math.hypot(re[k], im[k]);
+        noiseFrames++;
+      }
+      if (!noiseFrames) return levelSpeech(hp);
+      for (let k = 0; k < noiseBins.length; k++) noiseBins[k] /= noiseFrames;
+      const out = new Float32Array(n);
+      const weight = new Float32Array(n);
+      let prevGain = null;
+      for (let f = 0; f < starts.length; f++) {
+        const start = starts[f];
+        for (let i = 0; i < fftSize; i++) {
+          re[i] = hp[start + i] * window[i];
+          im[i] = 0;
+        }
+        fftRadix2(re, im, false);
+        const gain = new Float32Array(fftSize / 2 + 1);
+        for (let k = 0; k <= fftSize / 2; k++) {
+          const mag = Math.hypot(re[k], im[k]) + 1e-8;
+          const raw = 1 - (1.6 * noiseBins[k]) / mag;
+          gain[k] = raw < 0.06 ? 0.06 : raw;
+        }
+        const smooth = new Float32Array(gain.length);
+        for (let k = 0; k < gain.length; k++) {
+          const a = gain[Math.max(0, k - 2)];
+          const b = gain[Math.max(0, k - 1)];
+          const c = gain[k];
+          const d = gain[Math.min(gain.length - 1, k + 1)];
+          const e = gain[Math.min(gain.length - 1, k + 2)];
+          smooth[k] = (a + b + 2 * c + d + e) / 6;
+        }
+        if (prevGain) {
+          for (let k = 0; k < smooth.length; k++) smooth[k] = smooth[k] * 0.65 + prevGain[k] * 0.35;
+        }
+        prevGain = smooth;
+        for (let k = 0; k <= fftSize / 2; k++) {
+          const g = smooth[k];
+          re[k] *= g;
+          im[k] *= g;
+          if (k > 0 && k < fftSize / 2) {
+            re[fftSize - k] *= g;
+            im[fftSize - k] *= g;
+          }
+        }
+        fftRadix2(re, im, true);
+        for (let i = 0; i < fftSize; i++) {
+          out[start + i] += re[i] * window[i];
+          weight[start + i] += window[i] * window[i];
+        }
+      }
+      for (let i = 0; i < n; i++) {
+        if (weight[i] > 1e-8) out[i] /= weight[i];
+      }
+      return levelSpeech(duckPauses(out, sampleRate));
+    }
+
+    function duckPauses(input, sampleRate) {
+      const frame = Math.max(1, Math.round(sampleRate * 0.02));
+      const levels = [];
+      for (let i = 0; i < input.length; i += frame) {
+        levels.push(rangeRms(input, i, Math.min(input.length, i + frame)));
+      }
+      const sorted = levels.slice().sort((a, b) => a - b);
+      const floor = sorted[Math.floor(sorted.length * 0.3)] || 0.001;
+      const threshold = Math.max(floor * 4, 0.01);
+      const out = new Float32Array(input.length);
+      let env = 1;
+      for (let i = 0, idx = 0; i < input.length; i += frame, idx++) {
+        const end = Math.min(input.length, i + frame);
+        const target = levels[idx] >= threshold ? 1 : 0.08;
+        env += (target - env) * (target > env ? 0.92 : 0.4);
+        for (let j = i; j < end; j++) out[j] = input[j] * env;
+      }
+      return out;
+    }
+
+    function levelSpeech(input) {
+      const frame = 960;
+      const levels = [];
+      for (let i = 0; i < input.length; i += frame) {
+        levels.push(rangeRms(input, i, Math.min(input.length, i + frame)));
+      }
+      const sorted = levels.slice().sort((a, b) => a - b);
+      const loud = sorted[Math.floor(sorted.length * 0.75)] || 0;
+      if (loud < 0.008) return input;
+      let gain = 0.12 / loud;
+      if (gain > 2.5) gain = 2.5;
+      if (gain < 0.85) gain = 0.85;
+      const out = new Float32Array(input.length);
+      for (let i = 0; i < input.length; i++) {
+        let sample = input[i] * gain;
+        if (sample > 0.95) sample = 0.95;
+        else if (sample < -0.95) sample = -0.95;
+        out[i] = sample;
+      }
+      return out;
+    }
+
+    function decodeWavPcm(buffer) {
+      if (buffer.byteLength < 44) return null;
+      const view = new DataView(buffer);
+      const rate = view.getUint32(24, true);
+      const dataSize = view.getUint32(40, true);
+      const count = Math.floor(dataSize / 2);
+      if (!rate || count < 1 || 44 + count * 2 > buffer.byteLength) return null;
+      const samples = new Float32Array(count);
+      let offset = 44;
+      for (let i = 0; i < count; i++) {
+        const value = view.getInt16(offset, true);
+        samples[i] = value < 0 ? value / 0x8000 : value / 0x7fff;
+        offset += 2;
+      }
+      return { samples, sampleRate: rate };
+    }
+
+    async function clarifyWavBlob(blob) {
+      const decoded = decodeWavPcm(await blob.arrayBuffer());
+      if (!decoded) return blob;
+      return encodeWav(clarifySentVoice(decoded.samples, decoded.sampleRate), decoded.sampleRate);
+    }
+
     function clearPreview() {
       if (previewUrl) {
         URL.revokeObjectURL(previewUrl);
@@ -374,7 +796,7 @@
       previewAudio.removeAttribute("src");
       previewAudio.load();
       previewRow.classList.remove("active");
-      updateComposerSwitches();
+      syncAttach();
     }
 
     function teardownCaptureGraph() {
@@ -397,6 +819,8 @@
         captureCtx = null;
       }
       analyser = null;
+      micReady = false;
+      preRoll = [];
       stopMediaTracks();
       levelMeter.value = 0;
       drawVizIdle();
@@ -458,7 +882,7 @@
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       stream.getTracks().forEach((t) => t.stop());
       await refreshMicDevices();
-      voiceStatus.textContent = "میکروفون فعال است. دستگاه را انتخاب کنید و 🎤 را بزنید.";
+      voiceStatus.textContent = "میکروفون فعال است. دستگاه را انتخاب کنید و دکمه دایره را بزنید.";
     }
 
     function buildAudioConstraints() {
@@ -466,8 +890,8 @@
       const audio = {
         channelCount: 1,
         sampleRate: { ideal: 48000 },
-        echoCancellation: false,
-        noiseSuppression: false,
+        echoCancellation: true,
+        noiseSuppression: true,
         autoGainControl: true,
       };
       if (deviceId) audio.deviceId = { ideal: deviceId };
@@ -525,10 +949,54 @@
       return s < 60 ? s + " ثانیه" : Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
     }
 
+    function fillSpeechSelect(select, models, preferred) {
+      const previous = select.value;
+      select.innerHTML = "";
+      const groups = [
+        ["open", "متن‌باز (خودمیزبان)"],
+        ["proprietary", "ابری / اختصاصی"],
+      ];
+      for (const [source, title] of groups) {
+        const group = document.createElement("optgroup");
+        group.label = title;
+        for (const model of models.filter((item) => item.source === source)) {
+          const opt = document.createElement("option");
+          opt.value = model.id;
+          let text = model.label;
+          if (!model.ready && model.unavailable_reason === "realtime") text += " (Realtime)";
+          else if (!model.ready) text += " (کلید نیست)";
+          opt.textContent = text;
+          opt.title = [model.license, model.notes].filter(Boolean).join(" — ");
+          opt.disabled = !model.ready;
+          group.appendChild(opt);
+        }
+        if (group.children.length) select.appendChild(group);
+      }
+      const wanted = previous || preferred;
+      if ([...select.options].some((opt) => opt.value === wanted && !opt.disabled)) {
+        select.value = wanted;
+      } else {
+        const first = [...select.options].find((opt) => !opt.disabled);
+        if (first) select.value = first.value;
+      }
+    }
+
+    function updateSttHint() {
+      const stt = sttModelEl.selectedOptions[0];
+      const tts = ttsModelEl.selectedOptions[0];
+      sttHint.textContent = "صدا به متن: " + (stt ? stt.textContent : "—");
+      ttsHint.textContent = "متن به صدا: " + (tts ? tts.textContent : "—");
+      const detail = [stt && stt.title, tts && tts.title].filter(Boolean).join(" · ");
+      voiceNote.textContent = detail || "فهرست گفتگو فقط پاسخ را می‌نویسد. شنیدن و گفتن را از دو فهرست بالا انتخاب کنید.";
+    }
+
     function fillModelSelect(provider) {
       const info = providerCatalog[provider];
       llmModelEl.innerHTML = "";
-      if (!info || !info.models) return;
+      if (!info || !info.models) {
+        updateSttHint();
+        return;
+      }
       for (const m of info.models) {
         const opt = document.createElement("option");
         opt.value = m.id;
@@ -537,6 +1005,7 @@
       }
       const light = info.models.find((m) => m.tier === "light");
       llmModelEl.value = info.default_model || light?.id || info.models[0]?.id || "";
+      updateSttHint();
     }
 
     async function loadConfig() {
@@ -561,6 +1030,8 @@
         if (providerEl.selectedOptions[0]?.disabled && firstOk) {
           providerEl.value = firstOk;
         }
+        fillSpeechSelect(sttModelEl, cfg.stt_models || [], cfg.default_stt_model);
+        fillSpeechSelect(ttsModelEl, cfg.tts_models || [], cfg.default_tts_model);
         fillModelSelect(providerEl.value);
         if (cfg.default_llm_model && providerCatalog[providerEl.value]) {
           llmModelEl.value = cfg.default_llm_model;
@@ -574,6 +1045,8 @@
     }
 
     providerEl.addEventListener("change", () => fillModelSelect(providerEl.value));
+    sttModelEl.addEventListener("change", updateSttHint);
+    ttsModelEl.addEventListener("change", updateSttHint);
 
     function appendMessage(role, text, meta) {
       const div = document.createElement("div");
@@ -597,85 +1070,193 @@
       chatEl.lastElementChild?.appendChild(audio);
     }
 
-    function cancelVoiceAndWriteText() {
-      const hadVoice = isCapturing || !!pendingBlob;
-      if (isCapturing) abortCapture();
-      clearPreview();
-      voiceStatus.classList.remove("recording", "weak");
-      voiceStatus.textContent = hadVoice
-        ? "پیام صوتی لغو شد. متن را بنویسید و ارسال کنید."
-        : "پیام صوتی برای لغو نیست. متن را بنویسید و ارسال کنید.";
-      levelMeter.value = 0;
-      drawVizIdle();
-      inputEl.focus();
-      updateComposerSwitches();
+    function appendOutgoing(text, audioUrl, meta) {
+      const div = document.createElement("div");
+      div.className = "msg user";
+      const metaEl = document.createElement("div");
+      metaEl.className = "meta";
+      metaEl.textContent = meta;
+      const body = document.createElement("div");
+      body.className = "body";
+      if (text) {
+        const typed = document.createElement("div");
+        typed.className = "typed";
+        typed.textContent = text;
+        body.appendChild(typed);
+      }
+      if (audioUrl) {
+        const audio = document.createElement("audio");
+        audio.controls = true;
+        audio.preload = "metadata";
+        audio.src = audioUrl;
+        body.appendChild(audio);
+      }
+      div.appendChild(metaEl);
+      div.appendChild(body);
+      chatEl.appendChild(div);
+      chatEl.scrollTop = chatEl.scrollHeight;
+      return div;
     }
 
-    async function cancelTextAndRecordVoice() {
-      const draft = inputEl.value;
-      if (!draft.trim() && !isCapturing) return;
-      inputEl.value = "";
-      updateComposerSwitches();
-      if (isCapturing) {
-        voiceStatus.classList.remove("weak");
-        voiceStatus.classList.add("recording");
-        voiceStatus.textContent = "متن لغو شد. ضبط صدا ادامه دارد؛ برای توقف میکروفون را بزنید.";
-        return;
-      }
-      try {
-        await startRecording();
-        voiceStatus.textContent = "متن لغو شد. " + voiceStatus.textContent;
-        voiceStatus.classList.add("recording");
-      } catch (err) {
-        inputEl.value = draft;
-        teardownCaptureGraph();
-        resetMicButton();
-        voiceStatus.classList.remove("recording");
-        voiceStatus.textContent = "ضبط شروع نشد و متن حفظ شد: " + err.message;
-        updateComposerSwitches();
-      }
+    function paintChat() {
+      return new Promise((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(resolve));
+      });
     }
 
-    async function sendText() {
-      const message = inputEl.value.trim();
-      if (!message) return;
-      const hadVoice = isCapturing || !!pendingBlob;
-      inputEl.value = "";
-      composerBusy = true;
-      if (isCapturing) abortCapture();
-      clearPreview();
-      if (hadVoice) {
-        voiceStatus.classList.remove("recording", "weak");
-        voiceStatus.textContent = "پیام صوتی لغو شد و متن ارسال می‌شود.";
-        levelMeter.value = 0;
-        drawVizIdle();
+    async function revealCleanVoice(bubble) {
+      const audio = bubble.querySelector("audio");
+      if (!audio) return;
+      await new Promise((resolve) => {
+        if (audio.readyState >= 1) resolve();
+        else {
+          audio.addEventListener("loadedmetadata", () => resolve(), { once: true });
+          setTimeout(resolve, 500);
+        }
+      });
+      await paintChat();
+    }
+
+    function showSendLoading(bubble, label) {
+      const body = bubble.querySelector(".body");
+      if (!body || body.querySelector(".msg-loading")) return;
+      const row = document.createElement("div");
+      row.className = "msg-loading";
+      const spin = document.createElement("span");
+      spin.className = "spin";
+      spin.setAttribute("aria-hidden", "true");
+      const spoken = document.createElement("span");
+      spoken.className = "transcript";
+      spoken.textContent = label;
+      row.appendChild(spin);
+      row.appendChild(spoken);
+      body.appendChild(row);
+      chatEl.scrollTop = chatEl.scrollHeight;
+    }
+
+    function showHearingFix(bubble, data) {
+      bubble.querySelector(".msg-loading")?.remove();
+      const body = bubble.querySelector(".body");
+      if (!body || body.querySelector(".hearing-fix")) return;
+      const words = data.unclear || [];
+      const choices = {};
+      const box = document.createElement("div");
+      box.className = "hearing-fix";
+      const intro = document.createElement("p");
+      intro.textContent = "این واژه‌ها نامفهوم‌اند. جملهٔ نزدیک را انتخاب کنید.";
+      box.appendChild(intro);
+      const sendFix = document.createElement("button");
+      sendFix.type = "button";
+      sendFix.textContent = "ارسال با این معنی";
+      sendFix.disabled = true;
+      for (const item of words) {
+        const label = document.createElement("p");
+        label.textContent = "«" + item.word + "»";
+        box.appendChild(label);
+        const row = document.createElement("div");
+        row.className = "suggest-row";
+        const options = item.suggestions.concat(["همین جمله درست است"]);
+        for (const option of options) {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "choice";
+          btn.textContent = option;
+          btn.addEventListener("click", () => {
+            choices[item.word] = option === "همین جمله درست است" ? item.word : option;
+            for (const peer of row.querySelectorAll("button")) peer.setAttribute("aria-pressed", "false");
+            btn.setAttribute("aria-pressed", "true");
+            sendFix.disabled = words.some((entry) => !choices[entry.word]);
+          });
+          row.appendChild(btn);
+        }
+        box.appendChild(row);
       }
-      updateComposerSwitches();
+      sendFix.addEventListener("click", () => {
+        if (sendFix.disabled) return;
+        submitHearingFix(bubble, data.user_text, choices);
+      });
+      box.appendChild(sendFix);
+      body.appendChild(box);
+      chatEl.scrollTop = chatEl.scrollHeight;
+    }
+
+    function applySentenceChoices(userText, choices) {
+      const marker = "\n\nمتن گفتار: ";
+      const splitAt = (userText || "").indexOf(marker);
+      const prefix = splitAt >= 0 ? userText.slice(0, splitAt + marker.length) : "";
+      let spoken = splitAt >= 0 ? userText.slice(splitAt + marker.length).trim() : (userText || "");
+      for (const [word, choice] of Object.entries(choices)) {
+        if (!choice || choice === word) continue;
+        const at = spoken.indexOf(word);
+        if (at >= 0) {
+          const before = spoken.slice(0, at);
+          const after = spoken.slice(at + word.length);
+          if (choice.startsWith(before) && choice.endsWith(after) && choice.length > before.length + after.length) {
+            spoken = before + choice.slice(before.length, choice.length - after.length) + after;
+            continue;
+          }
+        }
+        spoken = choice;
+      }
+      if (!prefix) return spoken;
+      return prefix.endsWith(" ") ? prefix + spoken : prefix + " " + spoken;
+    }
+
+    async function submitHearingFix(bubble, userText, choices) {
+      const corrected = applySentenceChoices(userText, choices);
+      const node = bubble.querySelector(".transcript");
+      if (node) node.textContent = corrected;
+      bubble.querySelector(".hearing-fix")?.remove();
+      showSendLoading(bubble, "در حال ارسال متن اصلاح‌شده…");
       const provider = providerEl.value;
       const llm_model = llmModelEl.value;
-      appendMessage("user", message, provider + " · " + llm_model);
-      sendBtn.disabled = true;
       try {
         const res = await fetch("/v1/chat", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ message, session_id: sessionId, provider, llm_model }),
+          body: JSON.stringify({
+            message: corrected,
+            session_id: sessionId,
+            provider,
+            llm_model,
+            stt_model: sttModelEl.value,
+            tts_model: ttsModelEl.value,
+          }),
         });
         const data = await res.json().catch(() => ({}));
-        if (!res.ok) {
-          const d = data.detail;
-          throw new Error(typeof d === "string" ? d : res.statusText);
-        }
-        appendMessage("bot", data.assistant_text, (data.provider || "") + " · " + (data.llm_model || ""));
+        if (!res.ok) throw errorDetail(data, res);
+        bubble.querySelector(".msg-loading")?.remove();
+        appendMessage(
+          "bot",
+          data.assistant_text,
+          (data.provider || provider) + " · " + (data.llm_model || llm_model)
+        );
+        if (data.tts_error) appendMessage("bot", data.tts_error, "متن به صدا");
         if (data.assistant_audio_base64) playAudioBase64(data.assistant_audio_base64);
       } catch (err) {
+        bubble.querySelector(".msg-loading")?.remove();
         appendMessage("bot", "خطا: " + err.message, "سیستم");
-      } finally {
-        composerBusy = false;
-        sendBtn.disabled = false;
-        updateComposerSwitches();
-        inputEl.focus();
       }
+    }
+
+    function showTranscript(bubble, userText, typed) {
+      const loading = bubble.querySelector(".msg-loading");
+      const node = bubble.querySelector(".transcript");
+      const spoken = (userText || "").trim();
+      const note = (typed || "").trim();
+      let rest = spoken;
+      if (note && spoken.startsWith(note)) {
+        rest = spoken.slice(note.length).replace(/^[\s\n]*متن گفتار:\s*/, "").trim();
+      }
+      if (!rest) {
+        loading?.remove();
+        return;
+      }
+      if (loading) {
+        loading.querySelector(".spin")?.remove();
+        loading.classList.remove("msg-loading");
+      }
+      if (node) node.textContent = note ? "گفتار: " + rest : rest;
     }
 
     function voiceSelection() {
@@ -689,68 +1270,121 @@
       return { provider: providerEl.value, llm_model: llmModelEl.value };
     }
 
-    async function sendVoice(blob) {
-      const hadText = !!inputEl.value.trim();
-      const { provider, llm_model } = voiceSelection();
+    function errorDetail(data, res) {
+      const d = data && data.detail;
+      return new Error(typeof d === "string" ? d : res.statusText);
+    }
+
+    async function sendMessage() {
+      if (composerBusy) return;
+      if (isCapturing) {
+        if (isPaused) pausedMs += Date.now() - pauseStartedAt;
+        isPaused = false;
+        isCapturing = false;
+        try {
+          finishRecordingPreview();
+        } catch (err) {
+          teardownCaptureGraph();
+          resetMicButton();
+        }
+      }
+      const message = inputEl.value.trim();
+      let blob = pendingBlob;
+      if (!message && !(blob && blob.size)) return;
       composerBusy = true;
-      updateComposerSwitches();
-      appendMessage("user", "(در حال ارسال صدا…)", provider + " · " + llm_model);
       sendBtn.disabled = true;
-      sendVoiceBtn.disabled = true;
-      micBtn.disabled = false;
-      voiceStatus.textContent = "در حال ارسال…";
+      micBtn.disabled = true;
+      if (blob && blob.size) {
+        voiceStatus.textContent = "در حال کم کردن نویز و واضح‌کردن صدا…";
+        try {
+          blob = await clarifyWavBlob(blob);
+        } catch (_) {
+          blob = pendingBlob;
+        }
+      }
+
+      const provider = providerEl.value;
+      const llm_model = llmModelEl.value;
+      const clipUrl = blob && blob.size ? URL.createObjectURL(blob) : null;
+      inputEl.value = "";
+      clearPreview();
+      closeVoiceMode();
+      const bubble = appendOutgoing(
+        message,
+        clipUrl,
+        provider + " · " + (blob ? "صدای واضح" : llm_model)
+      );
+      if (blob && blob.size) await revealCleanVoice(bubble);
+      else await paintChat();
+      showSendLoading(bubble, blob && blob.size ? "در حال تبدیل صدا به متن…" : "در حال ارسال…");
       try {
-        const fd = new FormData();
-        const file = new File([blob], "recording.wav", {
-          type: blob.type || "audio/wav",
-        });
-        fd.append("file", file);
-        fd.append("session_id", sessionId);
-        fd.append("provider", provider);
-        fd.append("llm_model", llm_model);
-        const res = await fetch("/v1/voice", { method: "POST", body: fd });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) {
-          const d = data.detail;
-          throw new Error(typeof d === "string" ? d : res.statusText);
+        let res;
+        let data;
+        if (blob && blob.size) {
+          const selection = voiceSelection();
+          const fd = new FormData();
+          fd.append("file", new File([blob], "recording.wav", { type: blob.type || "audio/wav" }));
+          fd.append("session_id", sessionId);
+          fd.append("provider", selection.provider);
+          fd.append("llm_model", selection.llm_model);
+          fd.append("stt_model", sttModelEl.value);
+          fd.append("tts_model", ttsModelEl.value);
+          if (message) fd.append("text", message);
+          res = await fetch("/v1/voice", { method: "POST", body: fd });
+          data = await res.json().catch(() => ({}));
+          if (!res.ok) throw errorDetail(data, res);
+          showTranscript(bubble, data.user_text, message);
+          const meta = bubble.querySelector(".meta");
+          if (meta) {
+            const sttName = sttModelEl.selectedOptions[0]?.textContent || "STT";
+            meta.textContent = (data.provider || selection.provider) + " · " + sttName;
+          }
+          if (data.needs_clarification && data.unclear && data.unclear.length) {
+            showHearingFix(bubble, data);
+            return;
+          }
+        } else {
+          res = await fetch("/v1/chat", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+            message,
+            session_id: sessionId,
+            provider,
+            llm_model,
+            stt_model: sttModelEl.value,
+            tts_model: ttsModelEl.value,
+          }),
+          });
+          data = await res.json().catch(() => ({}));
+          if (!res.ok) throw errorDetail(data, res);
+          bubble.querySelector(".msg-loading")?.remove();
         }
-        const lastUser = chatEl.querySelector(".msg.user:last-of-type");
-        if (lastUser && data.user_text) {
-          lastUser.innerHTML =
-            '<div class="meta">' +
-            escapeHtml(provider + " · STT") +
-            "</div>" +
-            escapeHtml(data.user_text);
-        }
-        appendMessage(
-          "bot",
-          data.assistant_text,
-          (data.provider || provider) + " · " + (data.llm_model || llm_model)
-        );
+        appendMessage("bot", data.assistant_text, (data.provider || provider) + " · " + (data.llm_model || llm_model));
+        if (data.tts_error) appendMessage("bot", data.tts_error, "متن به صدا");
         if (data.assistant_audio_base64) playAudioBase64(data.assistant_audio_base64);
-        if (hadText) inputEl.value = "";
-        clearPreview();
-        voicePanel.classList.remove("active");
-        voiceStatus.textContent = hadText
-          ? "متن لغو شد. پیام صوتی ارسال شد. برای ضبط دوباره میکروفون را بزنید."
-          : "برای ضبط، میکروفون را بزنید.";
-        voiceStatus.classList.remove("recording");
       } catch (err) {
+        bubble.querySelector(".msg-loading")?.remove();
         appendMessage("bot", "خطا: " + err.message, "سیستم");
-        voiceStatus.textContent = "ارسال ناموفق — دوباره امتحان کنید یا متن بفرستید.";
-        if (hadText) updateComposerSwitches();
+        if (message) inputEl.value = message;
+        if (blob && blob.size && clipUrl) {
+          pendingBlob = blob;
+          previewUrl = clipUrl;
+          previewAudio.src = clipUrl;
+          syncAttach();
+        }
       } finally {
         composerBusy = false;
         sendBtn.disabled = false;
         micBtn.disabled = false;
-        sendVoiceBtn.disabled = false;
-        updateComposerSwitches();
+        syncAttach();
+        inputEl.focus();
       }
     }
 
-    sendBtn.addEventListener("click", sendText);
+    sendBtn.addEventListener("click", sendMessage);
     inputEl.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendText(); }
+      if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMessage(); }
     });
 
     function stopMediaTracks() {
@@ -761,8 +1395,8 @@
     }
 
     function finishRecordingPreview() {
+      const durationMs = Math.max(0, Date.now() - recordStartedAt - pausedMs);
       resetMicButton();
-      const durationMs = Date.now() - recordStartedAt;
       const sampleRate = captureCtx?.sampleRate || 48000;
       let total = 0;
       for (const c of pcmChunks) total += c.length;
@@ -773,20 +1407,20 @@
         off += c.length;
       }
       pcmChunks = [];
-      teardownCaptureGraph();
+      preRoll = [];
 
       if (merged.length < sampleRate * 0.25) {
         voiceStatus.classList.remove("recording");
         voiceStatus.textContent =
           "ضبط خیلی کوتاه بود (حداقل نیم ثانیه صحبت کنید).";
-        updateComposerSwitches();
+        syncAttach();
         return;
       }
       const blob = encodeWav(merged, sampleRate);
       if (!blob.size) {
         voiceStatus.classList.remove("recording");
         voiceStatus.textContent = "صدایی ضبط نشد — میکروفون دیگر را امتحان کنید.";
-        updateComposerSwitches();
+        syncAttach();
         return;
       }
       if (previewUrl) {
@@ -799,11 +1433,9 @@
       previewRow.classList.add("active");
       voiceStatus.classList.remove("recording");
       let statusMsg =
-        "پیش‌نمایش WAV (" +
+        "صدا آماده است (" +
         formatDuration(durationMs) +
-        "، " +
-        Math.round(blob.size / 1024) +
-        " KB). گوش دهید، سپس ارسال کنید.";
+        "). متن را بنویسید و ارسال کنید، یا فقط همین صدا را بفرستید.";
       if (!speechHeard || peakInputLevel < 8) {
         voiceStatus.classList.add("weak");
         statusMsg +=
@@ -812,77 +1444,172 @@
         voiceStatus.classList.remove("weak");
       }
       voiceStatus.textContent = statusMsg;
-      updateComposerSwitches();
+      syncAttach();
+    }
+
+    function pushPreRoll(chunk) {
+      preRoll.push(chunk);
+      let total = 0;
+      for (const part of preRoll) total += part.length;
+      while (total > PRE_ROLL_SAMPLES && preRoll.length > 1) {
+        total -= preRoll[0].length;
+        preRoll.shift();
+      }
+    }
+
+    async function armMicrophone() {
+      if (micReady && mediaStream && captureCtx) return;
+      if (armPromise) return armPromise;
+      armPromise = (async () => {
+        if (!navigator.mediaDevices?.getUserMedia) {
+          throw new Error("مرورگر شما getUserMedia را پشتیبانی نمی‌کند.");
+        }
+        if (!micDeviceEl.options.length || !micDeviceEl.value) {
+          await ensureMicPermission();
+        }
+        let stream;
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({ audio: buildAudioConstraints() });
+        } catch (err) {
+          stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        }
+        if (!voicePanel.classList.contains("active")) {
+          stream.getTracks().forEach((track) => track.stop());
+          return;
+        }
+        teardownCaptureGraph();
+        mediaStream = stream;
+        captureCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 48000 });
+        await captureCtx.resume();
+        if (!voicePanel.classList.contains("active")) {
+          teardownCaptureGraph();
+          return;
+        }
+        captureSource = captureCtx.createMediaStreamSource(mediaStream);
+        analyser = captureCtx.createAnalyser();
+        analyser.fftSize = 256;
+        analyser.smoothingTimeConstant = 0.65;
+        captureSource.connect(analyser);
+        captureProcessor = captureCtx.createScriptProcessor(2048, 1, 1);
+        captureMute = captureCtx.createGain();
+        captureMute.gain.value = 0.0001;
+        captureSource.connect(captureProcessor);
+        captureProcessor.connect(captureMute);
+        captureMute.connect(captureCtx.destination);
+        captureProcessor.onaudioprocess = (e) => {
+          const raw = new Float32Array(e.inputBuffer.getChannelData(0));
+          if (isCapturing && !isPaused) pcmChunks.push(raw);
+          else if (!isCapturing) pushPreRoll(raw);
+        };
+        micReady = true;
+        preRoll = [];
+        startVizLoop();
+      })();
+      try {
+        await armPromise;
+      } finally {
+        armPromise = null;
+      }
+    }
+
+    function beginTake() {
+      const rolled = preRoll.splice(0, preRoll.length);
+      const preSamples = rolled.reduce((count, chunk) => count + chunk.length, 0);
+      const sampleRate = captureCtx?.sampleRate || 48000;
+      pcmChunks = rolled;
+      peakInputLevel = 0;
+      speechHeard = false;
+      isPaused = false;
+      pausedMs = 0;
+      recordStartedAt = Date.now() - Math.round((preSamples / sampleRate) * 1000);
+      isCapturing = true;
+      voiceStatus.classList.add("recording");
+      voiceStatus.classList.remove("weak");
+      const track = mediaStream?.getAudioTracks?.()[0];
+      voiceStatus.textContent =
+        "در حال ضبط از: " + (track?.label || "میکروفون") + " — از همان لحظهٔ شروع.";
+      updateTransport();
     }
 
     async function startRecording() {
-      if (!navigator.mediaDevices?.getUserMedia) {
-        throw new Error("مرورگر شما getUserMedia را پشتیبانی نمی‌کند.");
-      }
-      voicePanel.classList.add("active");
-      voiceStatus.textContent = "در حال ضبط… صدا بگیرید. میکروفون را دوباره بزنید برای توقف.";
-      voiceStatus.classList.add("recording");
-
-      if (!micDeviceEl.options.length || !micDeviceEl.value) {
-        await ensureMicPermission();
-      }
-      let stream;
-      try {
-        stream = await navigator.mediaDevices.getUserMedia({
-          audio: buildAudioConstraints(),
-        });
-      } catch (err) {
-        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        voiceStatus.textContent = "محدودیت دستگاه رد شد؛ میکروفون پیش‌فرض سیستم استفاده شد.";
-      }
-      mediaStream = stream;
+      if (isCapturing) return;
+      openVoiceMode();
       clearPreview();
-      const track = mediaStream.getAudioTracks()[0];
-      if (track) {
-        voiceStatus.textContent =
-          "ضبط WAV از: " + (track.label || "میکروفون") + " — با صدای بلند صحبت کنید.";
+      if (!micReady) {
+        voiceStatus.textContent = "در حال آماده‌سازی میکروفون…";
+        await armMicrophone();
       }
-
-      captureCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 48000 });
-      await captureCtx.resume();
-      captureSource = captureCtx.createMediaStreamSource(mediaStream);
-      analyser = captureCtx.createAnalyser();
-      analyser.fftSize = 256;
-      analyser.smoothingTimeConstant = 0.65;
-      captureSource.connect(analyser);
-
-      pcmChunks = [];
-      isCapturing = true;
-      captureProcessor = captureCtx.createScriptProcessor(4096, 1, 1);
-      captureMute = captureCtx.createGain();
-      // Gain 0 lets Chrome drop the graph, so ScriptProcessor never fires.
-      captureMute.gain.value = 0.0001;
-      captureSource.connect(captureProcessor);
-      captureProcessor.connect(captureMute);
-      captureMute.connect(captureCtx.destination);
-      captureProcessor.onaudioprocess = (e) => {
-        if (!isCapturing) return;
-        pcmChunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
-      };
-
-      recordStartedAt = Date.now();
-      startVizLoop();
-      micBtn.classList.add("recording");
-      micBtn.textContent = "■";
-      micBtn.title = "توقف ضبط";
-      updateComposerSwitches();
+      if (!micReady || !captureCtx) {
+        throw new Error("میکروفون آماده نشد.");
+      }
+      beginTake();
     }
 
-    micBtn.addEventListener("click", async () => {
-      micBtn.disabled = false;
-      if (isCapturing) {
-        isCapturing = false;
-        try {
-          finishRecordingPreview();
-        } catch (err) {
-          teardownCaptureGraph();
-          voiceStatus.textContent = "توقف ضبط ناموفق: " + err.message;
-        }
+    function pauseRecording() {
+      if (!isCapturing || isPaused) return;
+      isPaused = true;
+      pauseStartedAt = Date.now();
+      voiceStatus.classList.remove("recording");
+      voiceStatus.textContent = "مکث شد. دایره را برای ادامه بزنید، یا مربع را برای پایان.";
+      updateTransport();
+    }
+
+    function resumeRecording() {
+      if (!isCapturing || !isPaused) return;
+      pausedMs += Date.now() - pauseStartedAt;
+      isPaused = false;
+      voiceStatus.classList.add("recording");
+      voiceStatus.textContent = "ضبط ادامه دارد. مکث یا توقف را بزنید.";
+      updateTransport();
+    }
+
+    function stopRecording() {
+      if (!isCapturing) return;
+      if (isPaused) pausedMs += Date.now() - pauseStartedAt;
+      isPaused = false;
+      isCapturing = false;
+      try {
+        finishRecordingPreview();
+      } catch (err) {
+        teardownCaptureGraph();
+        resetMicButton();
+        voiceStatus.textContent = "توقف ضبط ناموفق: " + err.message;
+      }
+    }
+
+    micBtn.addEventListener("click", () => {
+      if (voicePanel.classList.contains("active")) return;
+      openVoiceMode();
+      voiceStatus.classList.remove("recording", "weak");
+      voiceStatus.textContent = "میکروفون آماده می‌شود تا ضبط بدون تأخیر شروع شود…";
+      armMicrophone()
+        .then(() => {
+          if (!voicePanel.classList.contains("active") || isCapturing) return;
+          voiceStatus.textContent = "میکروفون آماده است. دکمه دایره را بزنید؛ صدا از همان لحظه ضبط می‌شود.";
+        })
+        .catch((err) => {
+          voiceStatus.textContent = "میکروفون آماده نشد: " + err.message;
+        });
+    });
+
+    micDeviceEl.addEventListener("change", () => {
+      if (!voicePanel.classList.contains("active") || isCapturing) return;
+      teardownCaptureGraph();
+      voiceStatus.textContent = "میکروفون عوض شد و دوباره آماده می‌شود…";
+      armMicrophone()
+        .then(() => {
+          if (!voicePanel.classList.contains("active") || isCapturing) return;
+          voiceStatus.textContent = "میکروفون آماده است. دکمه دایره را بزنید.";
+        })
+        .catch((err) => {
+          voiceStatus.textContent = "میکروفون آماده نشد: " + err.message;
+        });
+    });
+
+    recStartBtn.addEventListener("click", async () => {
+      if (recStartBtn.disabled) return;
+      if (isCapturing && isPaused) {
+        resumeRecording();
         return;
       }
       try {
@@ -891,40 +1618,29 @@
         teardownCaptureGraph();
         resetMicButton();
         voiceStatus.textContent = "خطا: " + err.message;
-        updateComposerSwitches();
+        syncAttach();
         alert("دسترسی میکروفون لازم است: " + err.message);
       }
     });
 
-    cancelVoiceToTextBtn.addEventListener("click", () => {
-      if (cancelVoiceToTextBtn.disabled) return;
-      cancelVoiceAndWriteText();
-    });
+    recPauseBtn.addEventListener("click", pauseRecording);
+    recStopBtn.addEventListener("click", stopRecording);
 
-    document.getElementById("preview-to-text").addEventListener("click", cancelVoiceAndWriteText);
+    cancelVoiceBtn.addEventListener("click", backToText);
 
-    cancelTextToVoiceBtn.addEventListener("click", () => {
-      if (cancelTextToVoiceBtn.disabled) return;
-      cancelTextAndRecordVoice();
-    });
-
-    inputEl.addEventListener("input", updateComposerSwitches);
-
-    sendVoiceBtn.addEventListener("click", async () => {
-      if (!pendingBlob || !pendingBlob.size) {
-        voiceStatus.textContent = "ابتدا صدا ضبط کنید.";
-        return;
-      }
-      await sendVoice(pendingBlob);
+    removeAttachBtn.addEventListener("click", () => {
+      clearPreview();
+      voiceStatus.classList.remove("weak");
+      inputEl.focus();
     });
 
     discardVoiceBtn.addEventListener("click", () => {
       clearPreview();
-      voiceStatus.textContent = "ضبط لغو شد. می‌توانید متن بنویسید یا دوباره ضبط کنید.";
+      voiceStatus.textContent = "ضبط پاک شد. متن حفظ شده؛ دکمه دایره را برای ضبط تازه بزنید.";
       voiceStatus.classList.remove("weak");
       levelMeter.value = 0;
       drawVizIdle();
-      updateComposerSwitches();
+      syncAttach();
     });
 
     micPermitBtn.addEventListener("click", async () => {
@@ -950,7 +1666,7 @@
     drawVizIdle();
     refreshMicDevices().catch(() => {});
     loadConfig();
-    appendMessage("bot", "سلام! برای رزرو یا پیگیری سفارش بنویسید یا میکروفون را بزنید.", "سیستم");
+    appendMessage("bot", "سلام! بنویسید، یا میکروفون را بزنید و صدا را همراه متن بفرستید.", "سیستم");
   </script>
 </body>
 </html>

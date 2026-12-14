@@ -6,6 +6,7 @@ from xml.sax.saxutils import escape
 from voice_assist.agent.pipeline import TurnResult, VoicePipeline
 from voice_assist.agent.session import SessionManager
 from voice_assist.config.models_catalog import build_runtime_settings
+from voice_assist.config.speech_catalog import apply_speech_models
 from voice_assist.config.settings import (
     AiProvider,
     Settings,
@@ -13,6 +14,8 @@ from voice_assist.config.settings import (
 )
 from voice_assist.crm.base import CrmClient
 from voice_assist.llm.booking_agent import BookingAgent
+from voice_assist.llm.hearing_check import UnclearWord, review_transcript
+from voice_assist.providers.errors import SpeechProviderError
 from voice_assist.providers.registry import ProviderRegistry
 from voice_assist.telephony.twiml import gather_speech, play_or_say, twiml_response
 
@@ -27,6 +30,9 @@ class AssistantReply:
     assistant_audio_base64: str | None = None
     audio_play_key: str | None = None
     llm_model: str | None = None
+    needs_clarification: bool = False
+    unclear: list[UnclearWord] | None = None
+    tts_error: str | None = None
 
 
 class VoiceAssistant:
@@ -49,8 +55,11 @@ class VoiceAssistant:
         self,
         provider: AiProvider | None,
         llm_model: str | None = None,
+        stt_model: str | None = None,
+        tts_model: str | None = None,
     ) -> Settings:
-        return build_runtime_settings(self._settings, provider, llm_model)
+        runtime = build_runtime_settings(self._settings, provider, llm_model)
+        return apply_speech_models(runtime, stt_model, tts_model)
 
     def _pipeline_for(self, agent: BookingAgent, runtime: Settings) -> VoicePipeline:
         reg = ProviderRegistry(runtime)
@@ -58,7 +67,7 @@ class VoiceAssistant:
             reg.create_stt(),
             agent,
             reg.create_tts(),
-            synthesize_audio=runtime.has_tts_credentials(),
+            synthesize_audio=runtime.speech_output_enabled(),
         )
 
     def _open_session(
@@ -103,8 +112,10 @@ class VoiceAssistant:
         channel: str = "api",
         provider: AiProvider | None = None,
         llm_model: str | None = None,
+        stt_model: str | None = None,
+        tts_model: str | None = None,
     ) -> AssistantReply:
-        runtime = self._runtime_settings(provider, llm_model)
+        runtime = self._runtime_settings(provider, llm_model, stt_model, tts_model)
         sid = session_id or "default"
         session = self._open_session(
             sid, runtime=runtime, caller_phone=caller_phone, channel=channel
@@ -116,12 +127,16 @@ class VoiceAssistant:
         session.turn_count += 1
         audio_b64 = None
         play_key = None
-        if runtime.has_tts_credentials():
+        tts_error = None
+        if runtime.speech_output_enabled():
             try:
                 audio = await ProviderRegistry(runtime).create_tts().synthesize(assistant_text)
                 play_key = f"{sid}-t{session.turn_count}"
                 self._sessions.store_audio(sid, play_key, audio)
                 audio_b64 = base64.b64encode(audio).decode("ascii")
+            except SpeechProviderError as exc:
+                tts_error = str(exc)
+                _log.warning("TTS failed (%s); returning text only.", exc)
             except Exception as exc:
                 _log.warning(
                     "TTS failed (%s); returning text only. Use TTS_PROVIDER=openai with credits or Groq+OpenAI.",
@@ -134,6 +149,7 @@ class VoiceAssistant:
             assistant_audio_base64=audio_b64,
             audio_play_key=play_key,
             llm_model=runtime.resolved_llm_model(),
+            tts_error=tts_error,
         )
 
     async def handle_audio(
@@ -146,8 +162,14 @@ class VoiceAssistant:
         channel: str = "api",
         provider: AiProvider | None = None,
         llm_model: str | None = None,
+        stt_model: str | None = None,
+        tts_model: str | None = None,
+        accompanying_text: str | None = None,
+        review_hearing: bool = False,
     ) -> AssistantReply:
-        runtime = self._runtime_settings(provider, llm_model)
+        from voice_assist.agent.pipeline import compose_user_message
+
+        runtime = self._runtime_settings(provider, llm_model, stt_model, tts_model)
         sid = session_id or "default"
         session = self._open_session(
             sid, runtime=runtime, caller_phone=caller_phone, channel=channel
@@ -155,8 +177,26 @@ class VoiceAssistant:
         agent = session.agent
         assert agent is not None
         await self._prime_caller(agent, caller_phone or session.caller_phone)
-        turn: TurnResult = await self._pipeline_for(agent, runtime).process_audio_turn(
-            audio_bytes, mime_type=mime_type
+        pipeline = self._pipeline_for(agent, runtime)
+        transcript = await pipeline.transcribe(audio_bytes, mime_type=mime_type)
+        user_text = compose_user_message(transcript, accompanying_text)
+        if review_hearing:
+            unclear = await review_transcript(runtime, transcript)
+            if unclear:
+                return AssistantReply(
+                    session_id=sid,
+                    user_text=user_text,
+                    assistant_text="",
+                    llm_model=runtime.resolved_llm_model(),
+                    needs_clarification=True,
+                    unclear=unclear,
+                )
+        assistant_text = await agent.reply(user_text)
+        audio_out = await pipeline.synthesize(assistant_text)
+        turn = TurnResult(
+            user_text=user_text,
+            assistant_text=assistant_text,
+            assistant_audio=audio_out,
         )
         session.turn_count += 1
         play_key = None
@@ -173,6 +213,7 @@ class VoiceAssistant:
             assistant_audio_base64=audio_b64,
             audio_play_key=play_key,
             llm_model=runtime.resolved_llm_model(),
+            tts_error=pipeline.last_tts_error,
         )
 
     async def handle_voice_message_url(
@@ -183,6 +224,8 @@ class VoiceAssistant:
         caller_phone: str | None = None,
         provider: AiProvider | None = None,
         llm_model: str | None = None,
+        stt_model: str | None = None,
+        tts_model: str | None = None,
     ) -> AssistantReply:
         import httpx
 
@@ -198,6 +241,8 @@ class VoiceAssistant:
             channel="voice_message",
             provider=provider,
             llm_model=llm_model,
+            stt_model=stt_model,
+            tts_model=tts_model,
         )
 
     def get_playback_audio(self, session_id: str, key: str) -> bytes | None:
