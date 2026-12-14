@@ -186,6 +186,22 @@
       height: 1.1rem;
       accent-color: var(--accent);
     }
+    .switch-row {
+      display: flex;
+      gap: .5rem;
+      flex-wrap: wrap;
+    }
+    .switch-row button {
+      flex: 1;
+      min-width: 11rem;
+      background: #374151;
+      font-size: .8rem;
+      padding: .45rem .65rem;
+    }
+    .switch-row button.ready {
+      background: #1e3a5f;
+      box-shadow: inset 0 0 0 1px var(--accent);
+    }
   </style>
 </head>
 <body>
@@ -199,7 +215,7 @@
             <option value="openai">OpenAI</option>
             <option value="groq">Groq</option>
             <option value="gemini">Gemini</option>
-            <option value="nvidia">NVIDIA (Nemotron)</option>
+            <option value="nvidia">NVIDIA</option>
             <option value="openrouter">OpenRouter (رایگان)</option>
             <option value="ollama">Ollama (محلی)</option>
           </select>
@@ -216,6 +232,10 @@
         <input id="input" type="text" placeholder="پیام خود را بنویسید…" autocomplete="off" />
         <button type="button" id="send">ارسال</button>
         <button type="button" id="mic" class="secondary" title="ضبط صدا">🎤</button>
+      </div>
+      <div class="switch-row">
+        <button type="button" id="cancel-text-to-voice" class="secondary" disabled title="متن نوشته‌شده را پاک کنید و به‌جای آن صدا ضبط کنید">لغو متن و ضبط صدا</button>
+        <button type="button" id="cancel-voice-to-text" class="secondary" disabled title="پیام صوتی را کنار بگذارید و به‌جای آن متن بنویسید">لغو صدا و نوشتن متن</button>
       </div>
       <div id="voice-panel" class="voice-panel active" aria-live="polite">
         <div class="mic-row">
@@ -239,10 +259,11 @@
           <div class="preview-actions">
             <button type="button" id="send-voice">ارسال پیام صوتی</button>
             <button type="button" id="discard-voice" class="secondary">ضبط دوباره</button>
+            <button type="button" id="preview-to-text" class="secondary">لغو و نوشتن متن</button>
           </div>
         </div>
       </div>
-      <p class="hint">ضبط: میکروفون را بزنید و دوباره برای توقف. قبل از ارسال می‌توانید صدای خود را بشنوید.</p>
+      <p class="hint">می‌توانید پیام صوتی را لغو کنید و متن بفرستید، یا متن را لغو کنید و به‌جای آن صدا ضبط کنید.</p>
     </footer>
   </div>
   <script>
@@ -282,6 +303,32 @@
     const previewAudio = document.getElementById("preview-audio");
     const sendVoiceBtn = document.getElementById("send-voice");
     const discardVoiceBtn = document.getElementById("discard-voice");
+    const cancelTextToVoiceBtn = document.getElementById("cancel-text-to-voice");
+    const cancelVoiceToTextBtn = document.getElementById("cancel-voice-to-text");
+
+    let composerBusy = false;
+
+    function updateComposerSwitches() {
+      const voiceDraft = isCapturing || !!pendingBlob;
+      const textDraft = !!inputEl.value.trim();
+      cancelVoiceToTextBtn.disabled = composerBusy || !voiceDraft;
+      cancelTextToVoiceBtn.disabled = composerBusy || !textDraft;
+      cancelVoiceToTextBtn.classList.toggle("ready", !cancelVoiceToTextBtn.disabled);
+      cancelTextToVoiceBtn.classList.toggle("ready", !cancelTextToVoiceBtn.disabled);
+    }
+
+    function resetMicButton() {
+      micBtn.disabled = false;
+      micBtn.classList.remove("recording");
+      micBtn.textContent = "🎤";
+      micBtn.title = "ضبط صدا";
+    }
+
+    function abortCapture() {
+      pcmChunks = [];
+      teardownCaptureGraph();
+      resetMicButton();
+    }
 
     const VIZ_BARS = 40;
 
@@ -327,6 +374,7 @@
       previewAudio.removeAttribute("src");
       previewAudio.load();
       previewRow.classList.remove("active");
+      updateComposerSwitches();
     }
 
     function teardownCaptureGraph() {
@@ -391,15 +439,17 @@
         }
         micDeviceEl.appendChild(opt);
       }
-      const still = [...micDeviceEl.options].some((o) => o.value === prev);
+      const still = [...micDeviceEl.options].some((o) => o.value === prev && prev);
       if (still) micDeviceEl.value = prev;
       else {
-        const preferred = inputs.find(
-          (d) =>
-            d.label &&
-            !/monitor|stereo mix|loopback|default/i.test(d.label) &&
-            /mic|micro|headset|هدفون|داخلی|built/i.test(d.label)
-        );
+        const preferred =
+          inputs.find(
+            (d) =>
+              d.label &&
+              !/monitor|loopback|bluez/i.test(d.label) &&
+              /analog|built-in|internal|pch|microphone|داخلی/i.test(d.label)
+          ) ||
+          inputs.find((d) => d.label && !/monitor|loopback/i.test(d.label));
         if (preferred) micDeviceEl.value = preferred.deviceId;
       }
     }
@@ -497,13 +547,13 @@
         let firstOk = null;
         for (const opt of providerEl.options) {
           const st = cfg.providers[opt.value];
+          opt.textContent = opt.textContent.replace(" (کلید API نیست)", "");
           if (st && !st.configured) {
             opt.disabled = true;
-            if (!opt.textContent.includes("کلید API")) {
-              opt.textContent += " (کلید API نیست)";
-            }
-          } else if (st && st.configured && !firstOk) {
-            firstOk = opt.value;
+            opt.textContent += " (کلید API نیست)";
+          } else if (st && st.configured) {
+            opt.disabled = false;
+            if (!firstOk) firstOk = opt.value;
           }
         }
         const preferred = cfg.default_provider || "openai";
@@ -547,10 +597,60 @@
       chatEl.lastElementChild?.appendChild(audio);
     }
 
+    function cancelVoiceAndWriteText() {
+      const hadVoice = isCapturing || !!pendingBlob;
+      if (isCapturing) abortCapture();
+      clearPreview();
+      voiceStatus.classList.remove("recording", "weak");
+      voiceStatus.textContent = hadVoice
+        ? "پیام صوتی لغو شد. متن را بنویسید و ارسال کنید."
+        : "پیام صوتی برای لغو نیست. متن را بنویسید و ارسال کنید.";
+      levelMeter.value = 0;
+      drawVizIdle();
+      inputEl.focus();
+      updateComposerSwitches();
+    }
+
+    async function cancelTextAndRecordVoice() {
+      const draft = inputEl.value;
+      if (!draft.trim() && !isCapturing) return;
+      inputEl.value = "";
+      updateComposerSwitches();
+      if (isCapturing) {
+        voiceStatus.classList.remove("weak");
+        voiceStatus.classList.add("recording");
+        voiceStatus.textContent = "متن لغو شد. ضبط صدا ادامه دارد؛ برای توقف میکروفون را بزنید.";
+        return;
+      }
+      try {
+        await startRecording();
+        voiceStatus.textContent = "متن لغو شد. " + voiceStatus.textContent;
+        voiceStatus.classList.add("recording");
+      } catch (err) {
+        inputEl.value = draft;
+        teardownCaptureGraph();
+        resetMicButton();
+        voiceStatus.classList.remove("recording");
+        voiceStatus.textContent = "ضبط شروع نشد و متن حفظ شد: " + err.message;
+        updateComposerSwitches();
+      }
+    }
+
     async function sendText() {
       const message = inputEl.value.trim();
       if (!message) return;
+      const hadVoice = isCapturing || !!pendingBlob;
       inputEl.value = "";
+      composerBusy = true;
+      if (isCapturing) abortCapture();
+      clearPreview();
+      if (hadVoice) {
+        voiceStatus.classList.remove("recording", "weak");
+        voiceStatus.textContent = "پیام صوتی لغو شد و متن ارسال می‌شود.";
+        levelMeter.value = 0;
+        drawVizIdle();
+      }
+      updateComposerSwitches();
       const provider = providerEl.value;
       const llm_model = llmModelEl.value;
       appendMessage("user", message, provider + " · " + llm_model);
@@ -571,18 +671,33 @@
       } catch (err) {
         appendMessage("bot", "خطا: " + err.message, "سیستم");
       } finally {
+        composerBusy = false;
         sendBtn.disabled = false;
+        updateComposerSwitches();
         inputEl.focus();
       }
     }
 
+    function voiceSelection() {
+      // OpenAI STT has no credits; other choices (including NVIDIA) stay as selected.
+      if (providerEl.value === "openai" && providerCatalog.gemini?.configured) {
+        const model = llmModelEl.value;
+        providerEl.value = "gemini";
+        fillModelSelect("gemini");
+        if ([...llmModelEl.options].some((o) => o.value === model)) llmModelEl.value = model;
+      }
+      return { provider: providerEl.value, llm_model: llmModelEl.value };
+    }
+
     async function sendVoice(blob) {
-      const provider = providerEl.value;
-      const llm_model = llmModelEl.value;
+      const hadText = !!inputEl.value.trim();
+      const { provider, llm_model } = voiceSelection();
+      composerBusy = true;
+      updateComposerSwitches();
       appendMessage("user", "(در حال ارسال صدا…)", provider + " · " + llm_model);
       sendBtn.disabled = true;
-      micBtn.disabled = true;
       sendVoiceBtn.disabled = true;
+      micBtn.disabled = false;
       voiceStatus.textContent = "در حال ارسال…";
       try {
         const fd = new FormData();
@@ -613,17 +728,23 @@
           (data.provider || provider) + " · " + (data.llm_model || llm_model)
         );
         if (data.assistant_audio_base64) playAudioBase64(data.assistant_audio_base64);
+        if (hadText) inputEl.value = "";
         clearPreview();
         voicePanel.classList.remove("active");
-        voiceStatus.textContent = "برای ضبط، میکروفون را بزنید.";
+        voiceStatus.textContent = hadText
+          ? "متن لغو شد. پیام صوتی ارسال شد. برای ضبط دوباره میکروفون را بزنید."
+          : "برای ضبط، میکروفون را بزنید.";
         voiceStatus.classList.remove("recording");
       } catch (err) {
         appendMessage("bot", "خطا: " + err.message, "سیستم");
-        voiceStatus.textContent = "ارسال ناموفق — دوباره امتحان کنید یا ضبط مجدد.";
+        voiceStatus.textContent = "ارسال ناموفق — دوباره امتحان کنید یا متن بفرستید.";
+        if (hadText) updateComposerSwitches();
       } finally {
+        composerBusy = false;
         sendBtn.disabled = false;
         micBtn.disabled = false;
         sendVoiceBtn.disabled = false;
+        updateComposerSwitches();
       }
     }
 
@@ -640,9 +761,7 @@
     }
 
     function finishRecordingPreview() {
-      micBtn.classList.remove("recording");
-      micBtn.textContent = "🎤";
-      micBtn.title = "ضبط صدا";
+      resetMicButton();
       const durationMs = Date.now() - recordStartedAt;
       const sampleRate = captureCtx?.sampleRate || 48000;
       let total = 0;
@@ -660,12 +779,14 @@
         voiceStatus.classList.remove("recording");
         voiceStatus.textContent =
           "ضبط خیلی کوتاه بود (حداقل نیم ثانیه صحبت کنید).";
+        updateComposerSwitches();
         return;
       }
       const blob = encodeWav(merged, sampleRate);
       if (!blob.size) {
         voiceStatus.classList.remove("recording");
         voiceStatus.textContent = "صدایی ضبط نشد — میکروفون دیگر را امتحان کنید.";
+        updateComposerSwitches();
         return;
       }
       if (previewUrl) {
@@ -691,13 +812,13 @@
         voiceStatus.classList.remove("weak");
       }
       voiceStatus.textContent = statusMsg;
+      updateComposerSwitches();
     }
 
     async function startRecording() {
       if (!navigator.mediaDevices?.getUserMedia) {
         throw new Error("مرورگر شما getUserMedia را پشتیبانی نمی‌کند.");
       }
-      clearPreview();
       voicePanel.classList.add("active");
       voiceStatus.textContent = "در حال ضبط… صدا بگیرید. میکروفون را دوباره بزنید برای توقف.";
       voiceStatus.classList.add("recording");
@@ -705,9 +826,17 @@
       if (!micDeviceEl.options.length || !micDeviceEl.value) {
         await ensureMicPermission();
       }
-      mediaStream = await navigator.mediaDevices.getUserMedia({
-        audio: buildAudioConstraints(),
-      });
+      let stream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: buildAudioConstraints(),
+        });
+      } catch (err) {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        voiceStatus.textContent = "محدودیت دستگاه رد شد؛ میکروفون پیش‌فرض سیستم استفاده شد.";
+      }
+      mediaStream = stream;
+      clearPreview();
       const track = mediaStream.getAudioTracks()[0];
       if (track) {
         voiceStatus.textContent =
@@ -726,7 +855,8 @@
       isCapturing = true;
       captureProcessor = captureCtx.createScriptProcessor(4096, 1, 1);
       captureMute = captureCtx.createGain();
-      captureMute.gain.value = 0;
+      // Gain 0 lets Chrome drop the graph, so ScriptProcessor never fires.
+      captureMute.gain.value = 0.0001;
       captureSource.connect(captureProcessor);
       captureProcessor.connect(captureMute);
       captureMute.connect(captureCtx.destination);
@@ -740,27 +870,45 @@
       micBtn.classList.add("recording");
       micBtn.textContent = "■";
       micBtn.title = "توقف ضبط";
+      updateComposerSwitches();
     }
 
     micBtn.addEventListener("click", async () => {
+      micBtn.disabled = false;
       if (isCapturing) {
         isCapturing = false;
-        finishRecordingPreview();
+        try {
+          finishRecordingPreview();
+        } catch (err) {
+          teardownCaptureGraph();
+          voiceStatus.textContent = "توقف ضبط ناموفق: " + err.message;
+        }
         return;
-      }
-      if (pendingBlob && previewRow.classList.contains("active")) {
-        const again = confirm("ضبط جدید؟ پیش‌نمایش فعلی حذف می‌شود.");
-        if (!again) return;
-        clearPreview();
       }
       try {
         await startRecording();
       } catch (err) {
         teardownCaptureGraph();
+        resetMicButton();
         voiceStatus.textContent = "خطا: " + err.message;
+        updateComposerSwitches();
         alert("دسترسی میکروفون لازم است: " + err.message);
       }
     });
+
+    cancelVoiceToTextBtn.addEventListener("click", () => {
+      if (cancelVoiceToTextBtn.disabled) return;
+      cancelVoiceAndWriteText();
+    });
+
+    document.getElementById("preview-to-text").addEventListener("click", cancelVoiceAndWriteText);
+
+    cancelTextToVoiceBtn.addEventListener("click", () => {
+      if (cancelTextToVoiceBtn.disabled) return;
+      cancelTextAndRecordVoice();
+    });
+
+    inputEl.addEventListener("input", updateComposerSwitches);
 
     sendVoiceBtn.addEventListener("click", async () => {
       if (!pendingBlob || !pendingBlob.size) {
@@ -772,10 +920,11 @@
 
     discardVoiceBtn.addEventListener("click", () => {
       clearPreview();
-      voiceStatus.textContent = "ضبط لغو شد. میکروفون را بزنید.";
+      voiceStatus.textContent = "ضبط لغو شد. می‌توانید متن بنویسید یا دوباره ضبط کنید.";
       voiceStatus.classList.remove("weak");
       levelMeter.value = 0;
       drawVizIdle();
+      updateComposerSwitches();
     });
 
     micPermitBtn.addEventListener("click", async () => {

@@ -70,7 +70,12 @@ async def client_config(settings: Settings = Depends(get_settings_dep)) -> Clien
             models=[LlmModelOption(id=m.id, label=m.label, tier=m.tier) for m in models],
         )
 
-    default_prov = first_configured_llm_provider(settings) or settings.llm_provider
+    env_choice = apply_provider_choice(settings, settings.llm_provider)
+    default_prov = (
+        settings.llm_provider
+        if env_choice.has_llm_credentials()
+        else first_configured_llm_provider(settings) or settings.llm_provider
+    )
     default_llm = default_light_model(default_prov, apply_provider_choice(settings, default_prov))
     return ClientConfigResponse(
         default_provider=default_prov,
@@ -123,6 +128,14 @@ async def voice_turn(
     audio = await file.read()
     mime = file.content_type or "audio/wav"
     prov = provider if provider in ALLOWED_UI_PROVIDERS else None
+    # Voice STT must not hit OpenAI while that account has no credits.
+    if prov in (None, "openai") and settings.gemini_api_key.strip():
+        prov = "gemini"
+    if prov and llm_model:
+        from voice_assist.config.models_catalog import allowed_llm_model_ids
+
+        if llm_model not in allowed_llm_model_ids(prov):  # type: ignore[arg-type]
+            llm_model = None
     runtime = _runtime_from_request(settings, prov, llm_model)
     ensure_llm_credentials(runtime)
     ensure_stt_credentials(runtime)

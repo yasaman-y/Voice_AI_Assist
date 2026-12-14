@@ -34,14 +34,85 @@ LLM_MODEL_CATALOG: dict[AiProvider, list[LlmModelOption]] = {
         LlmModelOption(id="gemini-3.8-flash", label="Gemini 3.8 Flash (سبک)", tier="light"),
     ],
     "nvidia": [
+        # Live IDs from https://integrate.api.nvidia.com/v1/models (free preview endpoint).
+        LlmModelOption(
+            id="nvidia/nemotron-3.5-bolt-e4b",
+            label="Nemotron 3.5 Bolt E4B (سبک)",
+            tier="light",
+        ),
         LlmModelOption(
             id="nvidia/nemotron-3.5-lightning-30b-a3b",
-            label="Nemotron 3.5 Lightning (رایگان، build.nvidia)",
+            label="Nemotron 3.5 Lightning",
+            tier="light",
+        ),
+        LlmModelOption(
+            id="google/gemma-3-4b-it",
+            label="Gemma 3 4B",
+            tier="light",
+        ),
+        LlmModelOption(
+            id="thinkingmachines/inkling-2-mini",
+            label="Inkling 2 Mini",
+            tier="light",
+        ),
+        LlmModelOption(
+            id="thinkingmachines/inkling-2-small",
+            label="Inkling 2 Small",
             tier="light",
         ),
         LlmModelOption(
             id="nvidia/nemotron-3.5-super-vl-120b-a12b",
-            label="Nemotron 3.5 Super VL (قدرتمند، multimodal)",
+            label="Nemotron 3.5 Super VL",
+            tier="standard",
+        ),
+        LlmModelOption(
+            id="nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+            label="Nemotron 3 Nano Omni",
+            tier="standard",
+        ),
+        LlmModelOption(
+            id="nvidia/nemotron-3-ultra-550b-a55b",
+            label="Nemotron 3 Ultra",
+            tier="standard",
+        ),
+        LlmModelOption(
+            id="minimaxai/minimax-m3.1-flash",
+            label="MiniMax M3.1 Flash",
+            tier="standard",
+        ),
+        LlmModelOption(
+            id="mistralai/mistral-large-4-1t-a52b",
+            label="Mistral Large 4",
+            tier="standard",
+        ),
+        LlmModelOption(
+            id="moonshotai/kimi-k3.1-pro",
+            label="Kimi K3.1 Pro",
+            tier="standard",
+        ),
+        LlmModelOption(
+            id="stepfun-ai/step-5-preview",
+            label="Step 5 Preview",
+            tier="standard",
+        ),
+        LlmModelOption(
+            id="z-ai/glm-5.3-flash",
+            label="GLM 5.3 Flash",
+            tier="standard",
+        ),
+        LlmModelOption(
+            id="poolside/laguna-xs-2.1",
+            label="Laguna XS 2.1",
+            tier="standard",
+        ),
+        LlmModelOption(
+            id="google/gemma-3-12b-it",
+            label="Gemma 3 12B",
+            tier="standard",
+        ),
+        LlmModelOption(
+            id="nvidia/cosmos-reason2-8b",
+            label="Cosmos Reason 2 8B",
             tier="standard",
         ),
     ],

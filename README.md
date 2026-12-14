@@ -7,7 +7,7 @@ Modular Python project and Jupyter notebooks to learn and implement a **voice as
 ## Quick start
 
 ```bash
-cd "/home/yasaman/Documents/project/Voice AI assist"
+cd ".../Voice AI assist"
 python -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
