@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from openai import APIStatusError
 
 from voice_assist.config.settings import Settings
+from voice_assist.llm.token_usage import chat_total_tokens
 
 _log = logging.getLogger("voice_assist.hearing")
 
@@ -36,16 +37,18 @@ class UnclearWord:
 class TranscriptCorrection:
     corrected: str
     alternatives: list[str]
+    tokens: int = 0
 
 
-_CORRECT_PROMPT = """تو بازبین گفتار به متن برای یک دستیار رزرو فارسی هستی.
-متن از روی صدای کاربر آمده است. اول بهترین جملهٔ درست را بنویس.
-غلط شنیدن، حروف عربی به‌جای فارسی، و واژه‌های بی‌معنی را اصلاح کن.
-اگر جمله روشن است، همان معنی را با املای درست برگردان و alternatives را خالی بگذار.
-alternatives را فقط وقتی پر کن که دو یا چند معنی واقعاً ممکن است. هر مورد یک جملهٔ کامل باشد.
-بهترین جمله را داخل alternatives تکرار نکن.
+_CORRECT_PROMPT = """تو فقط غلط‌های واضح شنیداری را درست می‌کنی.
+متن، همان حرف کاربر است. معنی، واژه‌ها و ترتیب را عوض نکن.
+چیزی به جمله اضافه یا از آن حذف نکن. آن را رسمی، محاوره‌ای یا کامل‌تر نکن.
+اگر جمله قابل فهم است، همان را بدون تغییر برگردان و alternatives را خالی بگذار.
+فقط واژه‌ای را عوض کن که بی‌معنی است یا واضح است اشتباه شنیده شده.
+اگر مطمئن نیستی، همان متن را برگردان.
+alternatives را فقط برای همان واژهٔ مبهم بگذار و هر کدام یک جملهٔ کامل نزدیک به متن باشد.
 فقط JSON برگردان:
-{"corrected":"بهترین جمله","alternatives":["جملهٔ ممکن دیگر"]}
+{"corrected":"همان جمله با کمترین اصلاح","alternatives":[]}
 
 متن:
 """
@@ -109,6 +112,17 @@ def _same_sentence(left: str, right: str) -> bool:
     return " ".join((left or "").split()) == " ".join((right or "").split())
 
 
+def sentences_close(heard: str, corrected: str) -> bool:
+    """True when the correction only touches a little of what was said."""
+    from difflib import SequenceMatcher
+
+    left = (heard or "").replace("\u200c", " ").split()
+    right = (corrected or "").replace("\u200c", " ").split()
+    if not left or not right or left == right:
+        return True
+    return SequenceMatcher(a=left, b=right).ratio() >= 0.72
+
+
 def parse_transcript_correction(raw: str, transcript: str) -> TranscriptCorrection:
     """Best corrected sentence, plus other full-sentence readings when the audio is ambiguous."""
     spoken = " ".join((transcript or "").split())
@@ -164,7 +178,8 @@ async def correct_transcript(settings: Settings, transcript: str) -> TranscriptC
                 temperature=0,
             )
             content = response.choices[0].message.content or ""
-            return parse_transcript_correction(content, spoken)
+            found = parse_transcript_correction(content, spoken)
+            return TranscriptCorrection(found.corrected, found.alternatives, chat_total_tokens(response))
         except APIStatusError as exc:
             if exc.status_code == 404 and model != models[-1]:
                 last_exc = exc

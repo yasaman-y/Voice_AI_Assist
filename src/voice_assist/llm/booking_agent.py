@@ -8,6 +8,7 @@ from voice_assist.config.settings import Settings
 from voice_assist.crm.base import CrmClient
 from voice_assist.crm.models import Customer, Reservation
 from voice_assist.llm.prompts import SYSTEM_PROMPT_FA
+from voice_assist.llm.token_usage import chat_total_tokens
 from voice_assist.llm.tools import BOOKING_TOOLS_OPENAI
 
 
@@ -26,6 +27,7 @@ class BookingAgent:
 
             self._client = build_llm_client(settings)
         self._history: list[dict] = [{"role": "system", "content": SYSTEM_PROMPT_FA}]
+        self.last_turn_tokens = 0
         self._caller_phone: str | None = None
         self._context_notes: set[str] = set()
 
@@ -108,6 +110,7 @@ class BookingAgent:
 
     async def reply(self, user_text: str, *, max_tool_rounds: int = 5) -> str:
         self._history.append({"role": "user", "content": user_text})
+        self.last_turn_tokens = 0
 
         for _ in range(max_tool_rounds):
             response = await self._chat_completion(
@@ -115,6 +118,7 @@ class BookingAgent:
                 tools=BOOKING_TOOLS_OPENAI,
                 tool_choice="auto",
             )
+            self.last_turn_tokens += chat_total_tokens(response)
             message = response.choices[0].message
             assistant_entry: dict = {"role": "assistant", "content": message.content or ""}
             if message.tool_calls:

@@ -78,8 +78,16 @@
       letter-spacing: -.01em;
       white-space: nowrap;
     }
-    .nav-note {
+    .nav-meta {
       grid-area: note;
+      display: flex;
+      align-items: center;
+      gap: .5rem;
+      min-width: 0;
+    }
+    .nav-note {
+      flex: 1;
+      min-width: 0;
       margin: 0;
       font-size: .68rem;
       line-height: 1.35;
@@ -87,6 +95,19 @@
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
+    }
+    .token-counter {
+      flex: 0 0 auto;
+      margin: 0;
+      font-size: .68rem;
+      line-height: 1.35;
+      color: #dbeafe;
+      background: rgba(37, 99, 235, .16);
+      border: 1px solid rgba(96, 165, 250, .35);
+      border-radius: 999px;
+      padding: .08rem .5rem;
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
     }
     .header-controls {
       grid-area: controls;
@@ -427,7 +448,10 @@
           <select id="tts-model" title="مدل تبدیل متن به صدا"></select>
         </label>
       </div>
-      <p id="voice-note" class="nav-note">گفتگو جدا از شنیدن و گفتن است.</p>
+      <div class="nav-meta">
+        <p id="token-counter" class="token-counter" title="توکن این نشست: صدا به متن، اصلاح جمله، و پاسخ عامل">شنیدن ۰ · اصلاح ۰ · عامل ۰ · جمع ۰</p>
+        <p id="voice-note" class="nav-note">گفتگو جدا از شنیدن و گفتن است.</p>
+      </div>
       <p id="stt-hint" class="sr-only"></p>
       <p id="tts-hint" class="sr-only"></p>
     </header>
@@ -500,6 +524,7 @@
     const sttModelEl = document.getElementById("stt-model");
     const ttsModelEl = document.getElementById("tts-model");
     const voiceNote = document.getElementById("voice-note");
+    const tokenCounter = document.getElementById("token-counter");
     const sttHint = document.getElementById("stt-hint");
     const ttsHint = document.getElementById("tts-hint");
     const sendBtn = document.getElementById("send");
@@ -1099,6 +1124,16 @@
       }
     }
 
+    function showTokenUse(tokens) {
+      if (!tokens || !tokenCounter) return;
+      const n = (value) => Number(value || 0).toLocaleString("fa-IR");
+      tokenCounter.textContent =
+        "شنیدن " + n(tokens.stt) +
+        " · اصلاح " + n(tokens.correct) +
+        " · عامل " + n(tokens.agent) +
+        " · جمع " + n(tokens.total);
+    }
+
     function updateSttHint() {
       const stt = sttModelEl.selectedOptions[0];
       const tts = ttsModelEl.selectedOptions[0];
@@ -1257,34 +1292,39 @@
       bubble.querySelector(".msg-loading")?.remove();
       const body = bubble.querySelector(".body");
       if (!body || body.querySelector(".hearing-fix")) return;
+      const heard = (data.heard_text || "").trim();
       const best = (data.corrected_text || data.user_text || "").trim();
-      const suggestions = (data.suggestions || []).filter((item) => item && item !== best);
-      if (!best || !suggestions.length) return;
+      const keepHeard = !!data.keep_heard && !!heard;
+      const selectedDefault = keepHeard ? heard : best;
+      const suggestions = (data.suggestions || []).filter((item) => item && item !== selectedDefault);
+      if (!selectedDefault || !suggestions.length) return;
       const box = document.createElement("div");
       box.className = "hearing-fix";
       const intro = document.createElement("p");
-      intro.textContent = "عامل بهترین جمله را انتخاب کرده. اگر منظور دیگری بود، آن را بزنید.";
+      intro.textContent = keepHeard
+        ? "اصلاح با حرف شما فرق داشت، پس همان جملهٔ شنیده‌شده انتخاب شده است."
+        : "عامل بهترین جمله را انتخاب کرده. اگر منظور دیگری بود، آن را بزنید.";
       box.appendChild(intro);
       const row = document.createElement("div");
       row.className = "suggest-row";
-      let selected = best;
+      let selected = selectedDefault;
       const sendFix = document.createElement("button");
       sendFix.type = "button";
-      sendFix.textContent = "ارسال با پیشنهاد عامل";
-      const options = [best].concat(suggestions);
-      const heard = (data.heard_text || "").trim();
-      if (heard && heard !== best && !options.includes(heard)) options.push(heard);
+      sendFix.textContent = keepHeard ? "ارسال همان حرف" : "ارسال با پیشنهاد عامل";
+      const options = [selectedDefault].concat(suggestions);
+      if (heard && !options.includes(heard)) options.push(heard);
       options.forEach((option, index) => {
         const btn = document.createElement("button");
         btn.type = "button";
         btn.className = "choice";
-        btn.textContent = index === 0 ? "پیشنهاد عامل: " + option : option;
-        if (index === 0) btn.setAttribute("aria-pressed", "true");
+        const mine = option === heard;
+        btn.textContent = mine ? "همان که گفتید: " + option : (index === 0 ? "پیشنهاد عامل: " + option : option);
+        if (option === selectedDefault) btn.setAttribute("aria-pressed", "true");
         btn.addEventListener("click", () => {
           selected = option;
           for (const peer of row.querySelectorAll("button")) peer.setAttribute("aria-pressed", "false");
           btn.setAttribute("aria-pressed", "true");
-          sendFix.textContent = option === best ? "ارسال با پیشنهاد عامل" : "ارسال با این جمله";
+          sendFix.textContent = mine ? "ارسال همان حرف" : "ارسال با این جمله";
         });
         row.appendChild(btn);
       });
@@ -1342,6 +1382,7 @@
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) throw errorDetail(data, res);
+        showTokenUse(data.tokens);
         bubble.querySelector(".msg-loading")?.remove();
         appendMessage(
           "bot",
@@ -1440,7 +1481,7 @@
       );
       if (blob && blob.size) await revealCleanVoice(bubble);
       else await paintChat();
-      showSendLoading(bubble, blob && blob.size ? "در حال تبدیل صدا به متن و اصلاح جمله…" : "در حال ارسال…");
+      showSendLoading(bubble, blob && blob.size ? "در حال تبدیل صدا به متن…" : "در حال ارسال…");
       try {
         let res;
         let data;
@@ -1457,6 +1498,7 @@
           res = await fetch("/v1/voice", { method: "POST", body: fd });
           data = await res.json().catch(() => ({}));
           if (!res.ok) throw errorDetail(data, res);
+          showTokenUse(data.tokens);
           showTranscript(bubble, data.corrected_text || data.user_text, message, data.heard_text);
           const meta = bubble.querySelector(".meta");
           if (meta) {
@@ -1490,6 +1532,7 @@
           });
           data = await res.json().catch(() => ({}));
           if (!res.ok) throw errorDetail(data, res);
+          showTokenUse(data.tokens);
           bubble.querySelector(".msg-loading")?.remove();
         }
         appendMessage("bot", data.assistant_text, (data.provider || provider) + " · " + (data.llm_model || llm_model));

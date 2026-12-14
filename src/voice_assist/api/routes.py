@@ -9,6 +9,7 @@ from voice_assist.api.schemas import (
     LlmModelOption,
     ProviderConfig,
     SpeechChoice,
+    TokenCounts,
     VoiceMessageRequest,
 )
 from voice_assist.agent.voice_assistant import VoiceAssistant
@@ -159,6 +160,7 @@ async def chat(
         provider=_provider_label(settings, body.provider),
         llm_model=result.llm_model,
         tts_error=result.tts_error,
+        tokens=_token_counts(result),
     )
 
 
@@ -203,7 +205,7 @@ async def voice_turn(
             stt_model=stt_model,
             tts_model=tts_model,
             accompanying_text=text,
-            review_hearing=True,
+            review_hearing=False,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -226,6 +228,8 @@ async def voice_turn(
         heard_text=result.heard_text,
         corrected_text=result.corrected_text,
         suggestions=result.suggestions or [],
+        tokens=_token_counts(result),
+        keep_heard=result.keep_heard,
     )
 
 
@@ -265,4 +269,12 @@ async def voice_message(
         provider=_provider_label(settings, body.provider),
         llm_model=result.llm_model,
         tts_error=result.tts_error,
+        tokens=_token_counts(result),
     )
+
+
+def _token_counts(result) -> TokenCounts:
+    usage = result.tokens
+    if usage is None:
+        return TokenCounts()
+    return TokenCounts(stt=usage.stt, correct=usage.correct, agent=usage.agent, total=usage.total)

@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 from uuid import uuid4
 
 from voice_assist.llm.booking_agent import BookingAgent
+from voice_assist.llm.token_usage import TokenUsage
 
 
 @dataclass
@@ -13,6 +14,7 @@ class CallSession:
     agent: BookingAgent | None = None
     created_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
     turn_count: int = 0
+    tokens: TokenUsage = field(default_factory=TokenUsage)
     provider_key: str = "env"
     audio_artifacts: dict[str, bytes] = field(default_factory=dict)
 

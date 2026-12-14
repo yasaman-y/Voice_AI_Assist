@@ -51,6 +51,13 @@ class ChatRequest(BaseModel):
     tts_model: str | None = Field(default=None, description="Speech catalog id for text-to-speech")
 
 
+class TokenCounts(BaseModel):
+    stt: int = 0
+    correct: int = 0
+    agent: int = 0
+    total: int = 0
+
+
 class UnclearWordOption(BaseModel):
     word: str
     suggestions: list[str]
@@ -70,6 +77,8 @@ class ChatResponse(BaseModel):
     heard_text: str | None = None
     corrected_text: str | None = None
     suggestions: list[str] = []
+    tokens: TokenCounts = Field(default_factory=TokenCounts)
+    keep_heard: bool = False
 
 
 class VoiceMessageRequest(BaseModel):

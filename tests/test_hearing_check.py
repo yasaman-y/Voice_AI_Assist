@@ -1,4 +1,8 @@
-from voice_assist.llm.hearing_check import parse_hearing_review, parse_transcript_correction
+from voice_assist.llm.hearing_check import (
+    parse_hearing_review,
+    parse_transcript_correction,
+    sentences_close,
+)
 
 
 def test_parse_hearing_review_keeps_a_meaningless_word():
@@ -40,6 +44,12 @@ def test_parse_transcript_correction_keeps_the_best_sentence_and_other_readings(
     found = parse_transcript_correction(raw, "می‌خوام برای اتوخیر رزرو کنم")
     assert found.corrected == "می‌خوام برای اوکی خیر رزرو کنم"
     assert found.alternatives == ["می‌خوام برای اتاق خیر رزرو کنم"]
+
+
+def test_sentences_close_keeps_a_one_word_fix_and_rejects_a_rewrite():
+    heard = "می‌خوام برای اتوخیر رزرو کنم"
+    assert sentences_close(heard, "می‌خوام برای اتاق رزرو کنم")
+    assert not sentences_close(heard, "لطفاً برای فردا ساعت پنج یک میز در رستوران رزرو کنید")
 
 
 def test_parse_transcript_correction_uses_the_heard_sentence_when_json_is_empty():

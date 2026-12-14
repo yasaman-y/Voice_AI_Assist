@@ -1,11 +1,13 @@
 import asyncio
 
 from voice_assist.config.settings import Settings
+from voice_assist.llm.token_usage import usage_total
 
 
 class GeminiSTT:
     def __init__(self, settings: Settings) -> None:
         self._settings = settings
+        self.last_tokens = 0
 
     def _transcribe_sync(self, audio_bytes: bytes, mime_type: str) -> str:
         from google import genai
@@ -26,6 +28,7 @@ class GeminiSTT:
                 prompt,
             ],
         )
+        self.last_tokens = usage_total(getattr(response, "usage_metadata", None))
         return (response.text or "").strip()
 
     async def transcribe(self, audio_bytes: bytes, *, mime_type: str = "audio/wav") -> str:

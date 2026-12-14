@@ -14,7 +14,8 @@ from voice_assist.config.settings import (
 )
 from voice_assist.crm.base import CrmClient
 from voice_assist.llm.booking_agent import BookingAgent
-from voice_assist.llm.hearing_check import UnclearWord, correct_transcript
+from voice_assist.llm.hearing_check import UnclearWord, correct_transcript, sentences_close
+from voice_assist.llm.token_usage import TokenUsage
 from voice_assist.providers.errors import SpeechProviderError
 from voice_assist.providers.registry import ProviderRegistry
 from voice_assist.telephony.twiml import gather_speech, play_or_say, twiml_response
@@ -36,6 +37,8 @@ class AssistantReply:
     heard_text: str | None = None
     corrected_text: str | None = None
     suggestions: list[str] | None = None
+    tokens: TokenUsage | None = None
+    keep_heard: bool = False
 
 
 class VoiceAssistant:
@@ -127,6 +130,7 @@ class VoiceAssistant:
         assert agent is not None
         await self._prime_caller(agent, caller_phone or session.caller_phone)
         assistant_text = await agent.reply(text)
+        session.tokens.add(agent=agent.last_turn_tokens)
         session.turn_count += 1
         audio_b64 = None
         play_key = None
@@ -153,6 +157,7 @@ class VoiceAssistant:
             audio_play_key=play_key,
             llm_model=runtime.resolved_llm_model(),
             tts_error=tts_error,
+            tokens=session.tokens.snapshot(),
         )
 
     async def handle_audio(
@@ -185,23 +190,42 @@ class VoiceAssistant:
         heard = " ".join((transcript or "").split())
         best = heard
         alternatives: list[str] = []
+        correct_tokens = 0
+        keep_heard = False
         if review_hearing and heard:
             correction = await correct_transcript(runtime, heard)
             best = correction.corrected or heard
-            alternatives = correction.alternatives
+            correct_tokens = correction.tokens
+            if best and not sentences_close(heard, best):
+                keep_heard = True
+                alternatives = [best]
+                best = heard
+            for item in correction.alternatives:
+                sentence = " ".join(item.split())
+                if sentence and sentence not in alternatives and sentence != heard and sentence != best:
+                    alternatives.append(sentence)
+        session.tokens.add(stt=pipeline.last_stt_tokens, correct=correct_tokens)
         user_text = compose_user_message(best, accompanying_text)
-        if review_hearing and alternatives:
+        if review_hearing and (alternatives or keep_heard):
+            note = (
+                "این پیشنهاد با حرف شما فرق دارد. همان جملهٔ شنیده‌شده انتخاب شده است."
+                if keep_heard
+                else f"بهترین برداشت من این است:\n{best}"
+            )
             return AssistantReply(
                 session_id=sid,
                 user_text=user_text,
-                assistant_text=f"بهترین برداشت من این است:\n{best}",
+                assistant_text=note,
                 llm_model=runtime.resolved_llm_model(),
                 needs_clarification=True,
                 heard_text=heard,
                 corrected_text=best,
                 suggestions=alternatives,
+                tokens=session.tokens.snapshot(),
+                keep_heard=keep_heard,
             )
         assistant_text = await agent.reply(user_text)
+        session.tokens.add(agent=agent.last_turn_tokens)
         audio_out = await pipeline.synthesize(assistant_text)
         turn = TurnResult(
             user_text=user_text,
@@ -226,6 +250,7 @@ class VoiceAssistant:
             tts_error=pipeline.last_tts_error,
             heard_text=heard if review_hearing else None,
             corrected_text=best if review_hearing else None,
+            tokens=session.tokens.snapshot(),
         )
 
     async def handle_voice_message_url(

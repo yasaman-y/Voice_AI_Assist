@@ -45,6 +45,7 @@ class VoicePipeline:
         self._tts = tts
         self._synthesize = synthesize_audio
         self.last_tts_error: str | None = None
+        self.last_stt_tokens = 0
 
     async def _maybe_synthesize(self, assistant_text: str) -> bytes | None:
         self.last_tts_error = None
@@ -61,7 +62,11 @@ class VoicePipeline:
             return None
 
     async def transcribe(self, audio_bytes: bytes, *, mime_type: str = "audio/wav") -> str:
-        return await self._stt.transcribe(audio_bytes, mime_type=mime_type)
+        if hasattr(self._stt, "last_tokens"):
+            self._stt.last_tokens = 0
+        text = await self._stt.transcribe(audio_bytes, mime_type=mime_type)
+        self.last_stt_tokens = int(getattr(self._stt, "last_tokens", 0) or 0)
+        return text
 
     async def synthesize(self, assistant_text: str) -> bytes | None:
         return await self._maybe_synthesize(assistant_text)
