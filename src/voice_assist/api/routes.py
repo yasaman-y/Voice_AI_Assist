@@ -206,6 +206,11 @@ async def refine_turn(
         tts_error=result.tts_error,
         heard_text=result.heard_text,
         corrected_text=result.corrected_text,
+        suggestions=result.suggestions or [],
+        unclear=[
+            UnclearWordOption(word=item.word, suggestions=item.suggestions)
+            for item in (result.unclear or [])
+        ],
         tokens=_token_counts(result),
     )
 

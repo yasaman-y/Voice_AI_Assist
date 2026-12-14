@@ -18,6 +18,8 @@ from voice_assist.tts.persian_text import normalize_persian_for_tts
 def test_catalog_covers_persian_research_models():
     ids = {model.id for model in (*STT_MODELS, *TTS_MODELS)}
     expected = {
+        "local:taraneh-wbase",
+        "local:taraneh-wmedium",
         "local:buzzasr-persian",
         "local:whisper-large-v3",
         "local:whisper-large-v3-turbo-persian",
@@ -86,7 +88,7 @@ def test_realtime_tts_is_not_a_one_shot_model():
 
 
 def test_default_stt_follows_gemini_when_that_is_the_provider():
-    settings = Settings(gemini_api_key="g")
+    settings = Settings(gemini_api_key="g", speech_stt_id="")
     assert default_stt_catalog_id("gemini", settings) == "gemini:flash-lite"
 
 

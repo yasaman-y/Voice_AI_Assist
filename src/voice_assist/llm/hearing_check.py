@@ -201,6 +201,114 @@ async def correct_transcript(settings: Settings, transcript: str) -> TranscriptC
     return TranscriptCorrection(spoken, [])
 
 
+@dataclass(frozen=True)
+class SentenceSuggestion:
+    word: str
+    instead: str
+    sentence: str
+    alternatives: list[str]
+    tokens: int = 0
+
+
+_SUGGEST_PROMPT = """تو ویرایشگر متن استخراج‌شده از صدا هستی. به کاربر جواب نده.
+سلام نکن، سؤال نپرس، و پاسخ دستیار ننویس.
+اگر واژه‌ای غلط شنیده شده، همان واژه و واژهٔ درست را بنویس.
+سپس یک جملهٔ کامل بساز که حرف خود کاربر باشد تا بتواند آن را به گفتگو بفرستد.
+اگر چند خوانش ممکن است، تا ۳ جملهٔ کامل دیگر در alternatives بگذار.
+اگر متن درست است، word و instead را خالی بگذار و sentence همان متن باشد.
+فقط JSON برگردان:
+{"word":"","instead":"","sentence":"جملهٔ کامل کاربر","alternatives":[]}
+
+متن:
+"""
+
+_ASSISTANT_REPLY = ("چطور می‌توانم", "چطور میتونم", "کمکتان", "کمکتون", "روزتون بخیر", "روزت بخیر")
+
+
+def parse_sentence_suggestion(raw: str, transcript: str) -> SentenceSuggestion:
+    """A corrected word plus a full sentence the user can send to chat."""
+    spoken = " ".join((transcript or "").split())
+    text = _FENCE.sub("", (raw or "").strip())
+    start = text.find("{")
+    end = text.rfind("}")
+    if start < 0 or end <= start:
+        return SentenceSuggestion("", "", spoken, [])
+    try:
+        payload = json.loads(text[start : end + 1])
+    except json.JSONDecodeError:
+        return SentenceSuggestion("", "", spoken, [])
+    if not isinstance(payload, dict):
+        return SentenceSuggestion("", "", spoken, [])
+    sentence = " ".join(str(payload.get("sentence") or "").split())
+    if len(sentence) < 2 or any(phrase in sentence and phrase not in spoken for phrase in _ASSISTANT_REPLY):
+        sentence = spoken
+    alternatives: list[str] = []
+    for option in payload.get("alternatives") or []:
+        other = " ".join(str(option or "").split())
+        if len(other) < 2 or _same_sentence(other, sentence) or other in alternatives:
+            continue
+        if any(phrase in other and phrase not in spoken for phrase in _ASSISTANT_REPLY):
+            continue
+        alternatives.append(other)
+        if len(alternatives) == 3:
+            break
+    word = " ".join(str(payload.get("word") or "").split())
+    instead = " ".join(str(payload.get("instead") or "").split())
+    if word and word not in spoken:
+        word = ""
+        instead = ""
+    return SentenceSuggestion(word, instead, sentence, alternatives)
+
+
+async def suggest_user_sentence(settings: Settings, transcript: str) -> SentenceSuggestion:
+    """Suggest the corrected word and a complete sentence from the extracted text."""
+    spoken = " ".join((transcript or "").split())
+    if len(spoken) < 2 or not settings.has_llm_credentials():
+        return SentenceSuggestion("", "", spoken, [])
+    from voice_assist.config.gemini_models import gemini_chat_candidates
+    from voice_assist.providers.clients import build_llm_client
+
+    client = build_llm_client(settings)
+    messages = [
+        {"role": "system", "content": "You reply with JSON only."},
+        {"role": "user", "content": _SUGGEST_PROMPT + spoken},
+    ]
+    models = (
+        gemini_chat_candidates(settings.gemini_model)
+        if settings.llm_provider == "gemini"
+        else [settings.resolved_llm_model()]
+    )
+    last_exc: Exception | None = None
+    for model in models:
+        try:
+            response = await client.chat.completions.create(
+                model=model,
+                messages=messages,
+                temperature=0,
+            )
+            content = response.choices[0].message.content or ""
+            found = parse_sentence_suggestion(content, spoken)
+            return SentenceSuggestion(
+                found.word,
+                found.instead,
+                found.sentence,
+                found.alternatives,
+                chat_total_tokens(response),
+            )
+        except APIStatusError as exc:
+            if exc.status_code == 404 and model != models[-1]:
+                last_exc = exc
+                continue
+            _log.warning("Sentence suggestion failed (%s); keeping the extracted text.", exc)
+            return SentenceSuggestion("", "", spoken, [])
+        except Exception as exc:
+            _log.warning("Sentence suggestion failed (%s); keeping the extracted text.", exc)
+            return SentenceSuggestion("", "", spoken, [])
+    if last_exc:
+        _log.warning("Sentence suggestion failed (%s); keeping the extracted text.", last_exc)
+    return SentenceSuggestion("", "", spoken, [])
+
+
 async def review_transcript(settings: Settings, transcript: str) -> list[UnclearWord]:
     """Ask the chat model which words are nonsense. Failures leave the turn unchanged."""
     spoken = (transcript or "").strip()
@@ -249,9 +357,10 @@ class PolishedTranscript:
     tokens: int = 0
 
 
-_POLISH_PROMPT = """املا، هم‌آواها و نشانه‌گذاری این رونوشت فارسی را درست کن.
-معنی، واژه‌ها و ترتیب را عوض نکن. چیزی به جمله اضافه یا از آن حذف نکن.
-فقط خود متن اصلاح‌شده را برگردان، بدون توضیح.
+_POLISH_PROMPT = """فقط نشانه‌گذاری و نیم‌فاصلهٔ این رونوشت را درست کن.
+هیچ واژه‌ای را عوض، حذف یا اضافه نکن. محاوره را رسمی نکن.
+اتاق را وقت یا نوبت ننویس. سلام و من را حذف نکن.
+فقط خود متن را برگردان، بدون توضیح.
 
 متن:
 """
@@ -275,7 +384,7 @@ def accept_polished_text(original: str, candidate: str) -> str:
     cleaned = re.sub(r"^(متن|رونوشت)\s*:\s*", "", cleaned).strip().strip("\"'«»")
     if len(cleaned) < 2:
         return spoken
-    if _content_words(spoken) == _content_words(cleaned) or sentences_close(spoken, cleaned):
+    if _content_words(spoken) == _content_words(cleaned):
         return cleaned
     return spoken
 

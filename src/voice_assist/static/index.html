@@ -1468,12 +1468,59 @@
     }
 
     function currentChatText(bubble) {
+      const chosen = (bubble.dataset.suggested || "").trim();
+      if (chosen) return chosen;
       const stages = bubble.querySelectorAll(".stage");
       for (let i = stages.length - 1; i >= 0; i--) {
         const text = stages[i].textContent || "";
         if (text.startsWith("اصلاح مدل:")) return text.slice("اصلاح مدل:".length).trim();
       }
       return (bubble.dataset.spoken || bubble.querySelector(".transcript")?.textContent || "").trim();
+    }
+
+    function showSentenceSuggestion(bubble, data) {
+      const body = bubble.querySelector(".body");
+      if (!body) return;
+      body.querySelector(".suggestion-box")?.remove();
+      body.querySelectorAll(".stage.answer").forEach((line) => line.remove());
+      const heard = (bubble.dataset.spoken || "").trim();
+      const sentence = (data.corrected_text || heard).trim();
+      const alternatives = (data.suggestions || []).filter((item) => item && item !== sentence);
+      const fix = (data.unclear || [])[0];
+      const box = document.createElement("div");
+      box.className = "suggestion-box hearing-fix";
+      if (fix && fix.word && fix.suggestions && fix.suggestions[0]) {
+        const wordLine = document.createElement("p");
+        wordLine.textContent = "واژه: " + fix.word + " → " + fix.suggestions[0];
+        box.appendChild(wordLine);
+      }
+      const intro = document.createElement("p");
+      intro.textContent = "یک جملهٔ کامل را انتخاب کنید. «ارسال به گفتگو» همان جمله را به چت می‌فرستد.";
+      box.appendChild(intro);
+      const row = document.createElement("div");
+      row.className = "suggest-row";
+      const options = [sentence].concat(alternatives);
+      bubble.dataset.suggested = sentence;
+      delete bubble.dataset.chatSent;
+      delete bubble.dataset.agentReply;
+      options.forEach((option, index) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "choice";
+        btn.textContent = (index === 0 ? "جملهٔ پیشنهادی: " : "جملهٔ دیگر: ") + option;
+        if (index === 0) btn.setAttribute("aria-pressed", "true");
+        btn.addEventListener("click", () => {
+          bubble.dataset.suggested = option;
+          for (const peer of row.querySelectorAll("button")) peer.setAttribute("aria-pressed", "false");
+          btn.setAttribute("aria-pressed", "true");
+        });
+        row.appendChild(btn);
+      });
+      box.appendChild(row);
+      const applyBox = body.querySelector(".apply-box");
+      if (applyBox) applyBox.insertAdjacentElement("beforebegin", box);
+      else body.appendChild(box);
+      chatEl.scrollTop = chatEl.scrollHeight;
     }
 
     function attachApplyBox(bubble, raw) {
@@ -1540,6 +1587,8 @@
         if (node) node.textContent = raw;
         bubble.dataset.spoken = raw;
         bubble.querySelectorAll(".stage").forEach((line) => line.remove());
+        bubble.querySelector(".suggestion-box")?.remove();
+        delete bubble.dataset.suggested;
         bubble.querySelector(".apply-box")?.remove();
         attachApplyBox(bubble, raw);
       } catch (err) {
@@ -1649,7 +1698,7 @@
           }
         }
         if (wantSuggest) {
-          const res = await fetch("/v1/chat", {
+          const res = await fetch("/v1/refine", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
@@ -1659,24 +1708,14 @@
               llm_model: selection.llm_model,
               stt_model: sttModelEl.value,
               tts_model: ttsModelEl.value,
+              correct_with_llm: false,
+              agent_suggestion: true,
             }),
           });
           const data = await res.json().catch(() => ({}));
           if (!res.ok) throw errorDetail(data, res);
           showTokenUse(data.tokens);
-          const reply = (data.assistant_text || "").trim();
-          if (reply) {
-            const meta = (data.provider || selection.provider) + " · " + (data.llm_model || selection.llm_model);
-            upsertStage(bubble, "پاسخ: ", reply, "answer");
-            appendMessage("bot", reply, meta);
-            if (data.tts_error) appendMessage("bot", data.tts_error, "متن به صدا");
-            if (data.assistant_audio_base64) playAudioBase64(data.assistant_audio_base64);
-            bubble.dataset.agentReply = reply;
-            bubble.dataset.agentMeta = meta;
-            bubble.dataset.agentTtsError = data.tts_error || "";
-            bubble.dataset.agentAudio = data.assistant_audio_base64 || "";
-            bubble.dataset.chatSent = "1";
-          }
+          showSentenceSuggestion(bubble, data);
         }
         applyBtn.textContent = "اعمال";
         applyBtn.disabled = !correctInput.checked && !suggestInput.checked;

@@ -82,9 +82,7 @@ class Settings(BaseSettings):
     stt_strip_music: bool = True
     stt_target_lufs: float = -16.0
     stt_llm_cleanup: bool = True
-    stt_initial_prompt: str = (
-        "رزرو، نوبت، مشتری، سفارش، ساعت، تاریخ، نام، شماره تلفن. می‌خواهم یک وقت رزرو کنم."
-    )
+    stt_initial_prompt: str = "اتاق، رزرو، نوبت، مشتری، سفارش، ساعت، تاریخ، نام، شماره"
 
     deepgram_api_key: str = ""
     assemblyai_api_key: str = ""

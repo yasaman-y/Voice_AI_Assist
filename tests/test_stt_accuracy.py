@@ -114,6 +114,24 @@ def test_persian_transcript_folds_letters_digits_and_half_spaces():
     assert "\u200c" in normalize_persian_transcript("می‌خوام")
 
 
+def test_hint_is_a_word_list_and_gemini_must_not_copy_it():
+    from voice_assist.stt.gemini_stt import gemini_transcribe_prompt
+
+    hint = Settings.model_construct().stt_initial_prompt
+    assert "اتاق" in hint
+    assert "می‌خواهم" not in hint
+    prompt = gemini_transcribe_prompt("fa", hint)
+    assert "کلمه به کلمه" in prompt
+    assert "کپی نکن" in prompt
+    assert "می‌خواهم یک وقت رزرو کنم" not in prompt
+
+
+def test_polish_keeps_the_spoken_words():
+    heard = "سلام من میخوام یک اتاق رزرو کنم"
+    assert accept_polished_text(heard, "می‌خواهم یک وقت رزرو کنم.") == heard
+    assert accept_polished_text(heard, "سلام، من میخوام یک اتاق رزرو کنم.") == "سلام، من میخوام یک اتاق رزرو کنم."
+
+
 def test_polish_keeps_punctuation_and_rejects_a_rewrite():
     assert accept_polished_text("سلام خوبی", "سلام، خوبی؟") == "سلام، خوبی؟"
     heard = "می‌خوام برای اتوخیر رزرو کنم"

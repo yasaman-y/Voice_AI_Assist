@@ -89,6 +89,26 @@ def _tts(
 
 STT_MODELS: tuple[SpeechModel, ...] = (
     _stt(
+        "local:taraneh-wbase",
+        "Taraneh Whisper Base فارسی",
+        source="open",
+        backend="local",
+        model="areffarhadi/Taraneh-WBase",
+        license="MIT",
+        family="whisper",
+        notes="فاین‌تیون Whisper base روی حدود ۱۵۶۰ ساعت فارسی، شامل گفتار خودمانی. حدود ۲۹۰ مگابایت، روی CPU همین دستگاه اجرا می‌شود. FLEURS حدود ۷٫۹٪ WER.",
+    ),
+    _stt(
+        "local:taraneh-wmedium",
+        "Taraneh Whisper Medium فارسی",
+        source="open",
+        backend="local",
+        model="areffarhadi/Taraneh-WMedium",
+        license="MIT",
+        family="whisper",
+        notes="دقت بالاتر از نسخهٔ base (FLEURS حدود ۴٫۲٪ WER) ولی وزن حدود ۳ گیگابایت است و روی این دستگاه با حافظهٔ آزاد کم جا نمی‌شود.",
+    ),
+    _stt(
         "local:buzzasr-persian",
         "BuzzASR فارسی",
         source="open",

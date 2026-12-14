@@ -66,7 +66,7 @@ class OpenWeightsSTT:
 
 def _persian_only(repo: str) -> bool:
     name = repo.lower()
-    return "persian" in name or "farsi" in name or "buzzasr" in name
+    return "persian" in name or "farsi" in name or "buzzasr" in name or "taraneh" in name
 
 
 def _generate_whisper(model, processor, features, device: str, *, lock_language: bool, prompt: str):
@@ -106,6 +106,22 @@ def _generate_whisper(model, processor, features, device: str, *, lock_language:
             raise
 
 
+def _torch_device() -> str:
+    import torch
+
+    if not torch.cuda.is_available():
+        return "cpu"
+    try:
+        major, _minor = torch.cuda.get_device_capability()
+    except Exception:
+        return "cpu"
+    # The installed CUDA wheel only runs on compute capability 7.5 and newer.
+    if major < 7:
+        _log.info("GPU compute capability %s.0 is too old for this PyTorch; using CPU", major)
+        return "cpu"
+    return "cuda"
+
+
 def _whisper(repo: str, samples, prompt: str) -> str:
     lock_language = not _persian_only(repo)
     if repo == "openai/whisper-large-v3" and importlib.util.find_spec("faster_whisper"):
@@ -115,7 +131,7 @@ def _whisper(repo: str, samples, prompt: str) -> str:
     import torch
     from transformers import AutoModelForSpeechSeq2Seq, AutoProcessor
 
-    device = "cuda" if torch.cuda.is_available() else "cpu"
+    device = _torch_device()
     dtype = torch.float16 if device == "cuda" else torch.float32
     key = f"whisper:{repo}:{device}"
     with _LOCK:

@@ -14,7 +14,12 @@ from voice_assist.config.settings import (
 )
 from voice_assist.crm.base import CrmClient
 from voice_assist.llm.booking_agent import BookingAgent
-from voice_assist.llm.hearing_check import UnclearWord, correct_transcript, sentences_close
+from voice_assist.llm.hearing_check import (
+    UnclearWord,
+    correct_transcript,
+    sentences_close,
+    suggest_user_sentence,
+)
 from voice_assist.llm.token_usage import TokenUsage
 from voice_assist.providers.errors import SpeechProviderError
 from voice_assist.providers.registry import ProviderRegistry
@@ -173,12 +178,10 @@ class VoiceAssistant:
         correct_with_llm: bool = False,
         agent_suggestion: bool = False,
     ) -> AssistantReply:
-        """Optional steps after a shown transcript: LLM correction, then the agent suggestion."""
+        """Review extracted speech: a corrected word and a full sentence to send to chat."""
         runtime = self._runtime_settings(provider, llm_model, stt_model, tts_model)
         sid = session_id or "default"
         session = self._open_session(sid, runtime=runtime, caller_phone=None, channel="api")
-        agent = session.agent
-        assert agent is not None
         heard = " ".join((text or "").split())
         corrected = ""
         best = heard
@@ -187,35 +190,24 @@ class VoiceAssistant:
             corrected = correction.corrected or heard
             session.tokens.add(correct=correction.tokens)
             best = corrected if sentences_close(heard, corrected) else heard
-        assistant_text = ""
-        audio_b64 = None
-        play_key = None
-        tts_error = None
+        alternatives: list[str] = []
+        unclear: list[UnclearWord] | None = None
         if agent_suggestion and best:
-            assistant_text = await agent.reply(best)
-            session.tokens.add(agent=agent.last_turn_tokens)
-            session.turn_count += 1
-            if runtime.speech_output_enabled():
-                try:
-                    audio = await ProviderRegistry(runtime).create_tts().synthesize(assistant_text)
-                    play_key = f"{sid}-t{session.turn_count}"
-                    self._sessions.store_audio(sid, play_key, audio)
-                    audio_b64 = base64.b64encode(audio).decode("ascii")
-                except SpeechProviderError as exc:
-                    tts_error = str(exc)
-                    _log.warning("TTS failed (%s); returning text only.", exc)
-                except Exception as exc:
-                    _log.warning("TTS failed (%s); returning text only.", exc)
+            suggestion = await suggest_user_sentence(runtime, best)
+            session.tokens.add(correct=suggestion.tokens)
+            corrected = suggestion.sentence or best
+            alternatives = suggestion.alternatives
+            if suggestion.word and suggestion.instead:
+                unclear = [UnclearWord(suggestion.word, [suggestion.instead])]
         return AssistantReply(
             session_id=sid,
             user_text=heard,
-            assistant_text=assistant_text,
-            assistant_audio_base64=audio_b64,
-            audio_play_key=play_key,
+            assistant_text="",
             llm_model=runtime.resolved_llm_model(),
-            tts_error=tts_error,
             heard_text=heard,
-            corrected_text=corrected if correct_with_llm else None,
+            corrected_text=corrected or None,
+            suggestions=alternatives,
+            unclear=unclear,
             tokens=session.tokens.snapshot(),
         )
 

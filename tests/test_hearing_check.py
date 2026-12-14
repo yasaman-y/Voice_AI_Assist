@@ -1,5 +1,6 @@
 from voice_assist.llm.hearing_check import (
     parse_hearing_review,
+    parse_sentence_suggestion,
     parse_transcript_correction,
     sentences_close,
 )
@@ -56,6 +57,24 @@ def test_parse_transcript_correction_uses_the_heard_sentence_when_json_is_empty(
     found = parse_transcript_correction("{}", "فردا ساعت پنج")
     assert found.corrected == "فردا ساعت پنج"
     assert found.alternatives == []
+
+
+def test_sentence_suggestion_offers_a_word_and_a_full_sentence():
+    raw = """{"word":"وقت","instead":"اتاق","sentence":"سلام من میخوام یک اتاق رزرو کنم","alternatives":[
+      "می‌خواهم یک اتاق رزرو کنم"
+    ]}"""
+    found = parse_sentence_suggestion(raw, "می‌خواهم یک وقت رزرو کنم")
+    assert found.word == "وقت"
+    assert found.instead == "اتاق"
+    assert found.sentence == "سلام من میخوام یک اتاق رزرو کنم"
+    assert found.alternatives == ["می‌خواهم یک اتاق رزرو کنم"]
+
+
+def test_sentence_suggestion_drops_a_chat_reply():
+    raw = '{"word":"","instead":"","sentence":"سلام! روزتون بخیر. چطور می‌توانم کمکتان کنم؟","alternatives":[]}'
+    heard = "سلام من میخوام یک اتاق رزرو کنم"
+    found = parse_sentence_suggestion(raw, heard)
+    assert found.sentence == heard
 
 
 def test_parse_hearing_review_drops_words_missing_from_the_transcript():
