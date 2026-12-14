@@ -4,6 +4,7 @@ from voice_assist.api.deps import get_assistant, get_settings_dep
 from voice_assist.api.schemas import (
     ChatRequest,
     ChatResponse,
+    RefineRequest,
     ClientConfigResponse,
     UnclearWordOption,
     LlmModelOption,
@@ -164,6 +165,51 @@ async def chat(
     )
 
 
+@router.post("/refine", response_model=ChatResponse)
+async def refine_turn(
+    body: RefineRequest,
+    assistant: VoiceAssistant = Depends(get_assistant),
+    settings: Settings = Depends(get_settings_dep),
+) -> ChatResponse:
+    if not body.correct_with_llm and not body.agent_suggestion:
+        raise HTTPException(status_code=400, detail="یک گزینه را انتخاب کنید.")
+    try:
+        runtime = _runtime_from_request(
+            settings, body.provider, body.llm_model, body.stt_model, body.tts_model
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    ensure_llm_credentials(runtime)
+    try:
+        result = await assistant.refine_transcript(
+            body.message,
+            session_id=body.session_id,
+            provider=body.provider,
+            llm_model=body.llm_model,
+            stt_model=body.stt_model,
+            tts_model=body.tts_model,
+            correct_with_llm=body.correct_with_llm,
+            agent_suggestion=body.agent_suggestion,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise_llm_http_or_log(exc)
+    return ChatResponse(
+        session_id=result.session_id,
+        user_text=result.user_text,
+        assistant_text=result.assistant_text,
+        assistant_audio_base64=result.assistant_audio_base64,
+        audio_play_key=result.audio_play_key,
+        provider=_provider_label(settings, body.provider),
+        llm_model=result.llm_model,
+        tts_error=result.tts_error,
+        heard_text=result.heard_text,
+        corrected_text=result.corrected_text,
+        tokens=_token_counts(result),
+    )
+
+
 @router.post("/voice", response_model=ChatResponse)
 async def voice_turn(
     file: UploadFile = File(...),
@@ -174,6 +220,8 @@ async def voice_turn(
     stt_model: str | None = Form(None),
     tts_model: str | None = Form(None),
     text: str | None = Form(None),
+    correct_with_llm: str | None = Form(None),
+    agent_suggestion: str | None = Form(None),
     assistant: VoiceAssistant = Depends(get_assistant),
     settings: Settings = Depends(get_settings_dep),
 ) -> ChatResponse:
@@ -206,6 +254,8 @@ async def voice_turn(
             tts_model=tts_model,
             accompanying_text=text,
             review_hearing=False,
+            correct_with_llm=_form_flag(correct_with_llm),
+            agent_suggestion=_form_flag(agent_suggestion),
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -271,6 +321,10 @@ async def voice_message(
         tts_error=result.tts_error,
         tokens=_token_counts(result),
     )
+
+
+def _form_flag(value: str | None) -> bool:
+    return (value or "").strip().lower() in {"1", "true", "on", "yes"}
 
 
 def _token_counts(result) -> TokenCounts:

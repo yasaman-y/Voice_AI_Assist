@@ -18,4 +18,5 @@ def test_registry_builds_gemini_stt():
     settings = Settings(stt_provider="gemini", gemini_api_key="test")
     reg = ProviderRegistry(settings)
     stt = reg.create_stt()
-    assert stt.__class__.__name__ == "GeminiSTT"
+    assert stt.__class__.__name__ == "PreparedSTT"
+    assert stt._inner.__class__.__name__ == "GeminiSTT"

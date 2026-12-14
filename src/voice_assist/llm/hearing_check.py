@@ -112,6 +112,13 @@ def _same_sentence(left: str, right: str) -> bool:
     return " ".join((left or "").split()) == " ".join((right or "").split())
 
 
+_CONTENT = re.compile(r"[^\w]+", re.UNICODE)
+
+
+def _content_words(text: str) -> list[str]:
+    return _CONTENT.sub(" ", (text or "").replace("\u200c", "")).split()
+
+
 def sentences_close(heard: str, corrected: str) -> bool:
     """True when the correction only touches a little of what was said."""
     from difflib import SequenceMatcher
@@ -234,3 +241,82 @@ async def review_transcript(settings: Settings, transcript: str) -> list[Unclear
     if last_exc:
         _log.warning("Hearing review failed (%s); using the transcript as heard.", last_exc)
     return []
+
+
+@dataclass(frozen=True)
+class PolishedTranscript:
+    text: str
+    tokens: int = 0
+
+
+_POLISH_PROMPT = """املا، هم‌آواها و نشانه‌گذاری این رونوشت فارسی را درست کن.
+معنی، واژه‌ها و ترتیب را عوض نکن. چیزی به جمله اضافه یا از آن حذف نکن.
+فقط خود متن اصلاح‌شده را برگردان، بدون توضیح.
+
+متن:
+"""
+
+
+def accept_polished_text(original: str, candidate: str) -> str:
+    """Keep a cleanup only when it still says the same thing."""
+    spoken = " ".join((original or "").split())
+    cleaned = _FENCE.sub("", (candidate or "").strip())
+    cleaned = " ".join(cleaned.split())
+    if cleaned.startswith("{") and cleaned.endswith("}"):
+        start = cleaned.find("{")
+        end = cleaned.rfind("}")
+        try:
+            payload = json.loads(cleaned[start : end + 1])
+        except json.JSONDecodeError:
+            return spoken
+        if not isinstance(payload, dict):
+            return spoken
+        cleaned = " ".join(str(payload.get("text") or payload.get("corrected") or "").split())
+    cleaned = re.sub(r"^(متن|رونوشت)\s*:\s*", "", cleaned).strip().strip("\"'«»")
+    if len(cleaned) < 2:
+        return spoken
+    if _content_words(spoken) == _content_words(cleaned) or sentences_close(spoken, cleaned):
+        return cleaned
+    return spoken
+
+
+async def polish_persian_transcript(settings: Settings, transcript: str) -> PolishedTranscript:
+    """Fix Persian spelling, homophones, and punctuation without changing the meaning."""
+    spoken = " ".join((transcript or "").split())
+    if len(spoken) < 2 or not settings.stt_llm_cleanup or not settings.has_llm_credentials():
+        return PolishedTranscript(spoken)
+    from voice_assist.config.gemini_models import gemini_chat_candidates
+    from voice_assist.providers.clients import build_llm_client
+
+    client = build_llm_client(settings)
+    messages = [
+        {"role": "system", "content": "You reply with the corrected transcript only."},
+        {"role": "user", "content": _POLISH_PROMPT + spoken},
+    ]
+    models = (
+        gemini_chat_candidates(settings.gemini_model)
+        if settings.llm_provider == "gemini"
+        else [settings.resolved_llm_model()]
+    )
+    last_exc: Exception | None = None
+    for model in models:
+        try:
+            response = await client.chat.completions.create(
+                model=model,
+                messages=messages,
+                temperature=0,
+            )
+            content = response.choices[0].message.content or ""
+            return PolishedTranscript(accept_polished_text(spoken, content), chat_total_tokens(response))
+        except APIStatusError as exc:
+            if exc.status_code == 404 and model != models[-1]:
+                last_exc = exc
+                continue
+            _log.warning("Transcript cleanup failed (%s); keeping the recognized text.", exc)
+            return PolishedTranscript(spoken)
+        except Exception as exc:
+            _log.warning("Transcript cleanup failed (%s); keeping the recognized text.", exc)
+            return PolishedTranscript(spoken)
+    if last_exc:
+        _log.warning("Transcript cleanup failed (%s); keeping the recognized text.", last_exc)
+    return PolishedTranscript(spoken)

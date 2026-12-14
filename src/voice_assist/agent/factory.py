@@ -36,6 +36,7 @@ class ApplicationFactory:
             self.new_booking_agent(),
             self._providers.create_tts(),
             synthesize_audio=synthesize_audio and self.settings.speech_output_enabled(),
+            settings=self.settings,
         )
 
     def build_voice_assistant(self) -> VoiceAssistant:

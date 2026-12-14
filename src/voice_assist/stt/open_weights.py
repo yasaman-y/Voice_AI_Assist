@@ -1,10 +1,13 @@
 import asyncio
 import importlib.util
+import logging
 import tempfile
 import threading
 
 from voice_assist.config.settings import Settings
 from voice_assist.providers.errors import SpeechProviderError
+
+_log = logging.getLogger("voice_assist.stt")
 
 _CACHE: dict[str, object] = {}
 _LOCK = threading.Lock()
@@ -49,8 +52,9 @@ class OpenWeightsSTT:
         repo = self._settings.speech_stt_model
         if not repo:
             raise SpeechProviderError("مدل گفتار به متن انتخاب نشده است.")
+        prompt = (self._settings.stt_initial_prompt or "").strip()
         if family == "whisper":
-            return _whisper(repo, samples)
+            return _whisper(repo, samples, prompt)
         if family == "wav2vec2":
             return _wav2vec2(repo, samples)
         if family == "seamless":
@@ -60,9 +64,52 @@ class OpenWeightsSTT:
         raise SpeechProviderError(f"خانوادهٔ مدل '{family}' برای گفتار به متن پیاده‌سازی نشده است.")
 
 
-def _whisper(repo: str, samples) -> str:
+def _persian_only(repo: str) -> bool:
+    name = repo.lower()
+    return "persian" in name or "farsi" in name or "buzzasr" in name
+
+
+def _generate_whisper(model, processor, features, device: str, *, lock_language: bool, prompt: str):
+    import torch
+
+    base = {"num_beams": 5, "repetition_penalty": 1.15, "no_repeat_ngram_size": 3}
+    if lock_language:
+        base["language"] = "fa"
+        base["task"] = "transcribe"
+    attempts = [dict(base)]
+    if prompt and hasattr(processor, "get_prompt_ids"):
+        try:
+            with_prompt = dict(base)
+            with_prompt["prompt_ids"] = processor.get_prompt_ids(prompt, return_tensors="pt").to(device)
+            attempts.insert(0, with_prompt)
+        except Exception:
+            _log.debug("Whisper initial prompt was skipped", exc_info=True)
+    last_error: Exception | None = None
+    with torch.no_grad():
+        for kwargs in attempts:
+            try:
+                return model.generate(features, **kwargs)
+            except (TypeError, ValueError) as exc:
+                last_error = exc
+                _log.debug("Whisper decode options were rejected (%s)", exc)
+        fallback = {}
+        if lock_language and hasattr(processor, "get_decoder_prompt_ids"):
+            fallback["forced_decoder_ids"] = processor.get_decoder_prompt_ids(
+                language="persian",
+                task="transcribe",
+            )
+        try:
+            return model.generate(features, **fallback)
+        except (TypeError, ValueError):
+            if last_error:
+                raise last_error
+            raise
+
+
+def _whisper(repo: str, samples, prompt: str) -> str:
+    lock_language = not _persian_only(repo)
     if repo == "openai/whisper-large-v3" and importlib.util.find_spec("faster_whisper"):
-        return _faster_whisper(samples)
+        return _faster_whisper(samples, prompt)
     _need("transformers", "transformers")
     _need("torch", "torch")
     import torch
@@ -83,19 +130,19 @@ def _whisper(repo: str, samples) -> str:
     features = processor(samples, sampling_rate=16000, return_tensors="pt").input_features.to(device)
     if device == "cuda":
         features = features.half()
-    generate_kwargs = {}
-    if repo.startswith("openai/whisper"):
-        generate_kwargs["forced_decoder_ids"] = processor.get_decoder_prompt_ids(
-            language="persian",
-            task="transcribe",
-        )
-    with torch.no_grad():
-        ids = model.generate(features, **generate_kwargs)
+    ids = _generate_whisper(
+        model,
+        processor,
+        features,
+        device,
+        lock_language=lock_language,
+        prompt=prompt,
+    )
     text = processor.batch_decode(ids, skip_special_tokens=True)[0]
     return text.strip()
 
 
-def _faster_whisper(samples) -> str:
+def _faster_whisper(samples, prompt: str) -> str:
     key = "faster:large-v3"
     with _LOCK:
         model = _CACHE.get(key)
@@ -104,8 +151,42 @@ def _faster_whisper(samples) -> str:
 
             model = WhisperModel("large-v3", device="cpu", compute_type="int8")
             _CACHE[key] = model
-    segments, _info = model.transcribe(samples, language="fa")
-    return " ".join(segment.text.strip() for segment in segments).strip()
+    kwargs = {
+        "language": "fa",
+        "beam_size": 5,
+        "repetition_penalty": 1.15,
+        "no_repeat_ngram_size": 3,
+        "condition_on_previous_text": False,
+        "vad_filter": False,
+    }
+    if prompt:
+        kwargs["initial_prompt"] = prompt
+    optional = [
+        "no_repeat_ngram_size",
+        "repetition_penalty",
+        "condition_on_previous_text",
+        "vad_filter",
+        "initial_prompt",
+    ]
+    last_error: Exception | None = None
+    for _ in range(len(optional) + 1):
+        try:
+            segments, _info = model.transcribe(samples, **kwargs)
+            return " ".join(segment.text.strip() for segment in segments).strip()
+        except (TypeError, ValueError) as exc:
+            last_error = exc
+            dropped = False
+            for key in list(optional):
+                if key in kwargs:
+                    kwargs.pop(key, None)
+                    optional.remove(key)
+                    dropped = True
+                    break
+            if not dropped:
+                raise
+    if last_error:
+        raise last_error
+    return ""
 
 
 def _wav2vec2(repo: str, samples) -> str:

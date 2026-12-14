@@ -1,12 +1,14 @@
 import logging
 from dataclasses import dataclass
 
+from voice_assist.config.settings import Settings
 from voice_assist.llm.booking_agent import BookingAgent
+from voice_assist.llm.hearing_check import polish_persian_transcript
 from voice_assist.providers.errors import SpeechProviderError
-
-_log = logging.getLogger("voice_assist.pipeline")
 from voice_assist.stt.base import SpeechToTextProvider
 from voice_assist.tts.base import TextToSpeechProvider
+
+_log = logging.getLogger("voice_assist.pipeline")
 
 
 @dataclass
@@ -39,13 +41,16 @@ class VoicePipeline:
         tts: TextToSpeechProvider,
         *,
         synthesize_audio: bool = True,
+        settings: Settings | None = None,
     ) -> None:
         self._stt = stt
         self._agent = agent
         self._tts = tts
         self._synthesize = synthesize_audio
+        self._settings = settings
         self.last_tts_error: str | None = None
         self.last_stt_tokens = 0
+        self.last_cleanup_tokens = 0
 
     async def _maybe_synthesize(self, assistant_text: str) -> bytes | None:
         self.last_tts_error = None
@@ -66,6 +71,11 @@ class VoicePipeline:
             self._stt.last_tokens = 0
         text = await self._stt.transcribe(audio_bytes, mime_type=mime_type)
         self.last_stt_tokens = int(getattr(self._stt, "last_tokens", 0) or 0)
+        self.last_cleanup_tokens = 0
+        if self._settings is not None and text.strip():
+            polished = await polish_persian_transcript(self._settings, text)
+            self.last_cleanup_tokens = polished.tokens
+            text = polished.text
         return text
 
     async def synthesize(self, assistant_text: str) -> bytes | None:
@@ -78,7 +88,7 @@ class VoicePipeline:
         mime_type: str = "audio/wav",
         accompanying_text: str | None = None,
     ) -> TurnResult:
-        transcript = await self._stt.transcribe(audio_bytes, mime_type=mime_type)
+        transcript = await self.transcribe(audio_bytes, mime_type=mime_type)
         user_text = compose_user_message(transcript, accompanying_text)
         assistant_text = await self._agent.reply(user_text)
         audio_out = await self._maybe_synthesize(assistant_text)

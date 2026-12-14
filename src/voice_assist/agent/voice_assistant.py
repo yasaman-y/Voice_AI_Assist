@@ -74,6 +74,7 @@ class VoiceAssistant:
             agent,
             reg.create_tts(),
             synthesize_audio=runtime.speech_output_enabled(),
+            settings=runtime,
         )
 
     def _open_session(
@@ -160,6 +161,64 @@ class VoiceAssistant:
             tokens=session.tokens.snapshot(),
         )
 
+    async def refine_transcript(
+        self,
+        text: str,
+        *,
+        session_id: str | None = None,
+        provider: AiProvider | None = None,
+        llm_model: str | None = None,
+        stt_model: str | None = None,
+        tts_model: str | None = None,
+        correct_with_llm: bool = False,
+        agent_suggestion: bool = False,
+    ) -> AssistantReply:
+        """Optional steps after a shown transcript: LLM correction, then the agent suggestion."""
+        runtime = self._runtime_settings(provider, llm_model, stt_model, tts_model)
+        sid = session_id or "default"
+        session = self._open_session(sid, runtime=runtime, caller_phone=None, channel="api")
+        agent = session.agent
+        assert agent is not None
+        heard = " ".join((text or "").split())
+        corrected = ""
+        best = heard
+        if correct_with_llm and heard:
+            correction = await correct_transcript(runtime, heard)
+            corrected = correction.corrected or heard
+            session.tokens.add(correct=correction.tokens)
+            best = corrected if sentences_close(heard, corrected) else heard
+        assistant_text = ""
+        audio_b64 = None
+        play_key = None
+        tts_error = None
+        if agent_suggestion and best:
+            assistant_text = await agent.reply(best)
+            session.tokens.add(agent=agent.last_turn_tokens)
+            session.turn_count += 1
+            if runtime.speech_output_enabled():
+                try:
+                    audio = await ProviderRegistry(runtime).create_tts().synthesize(assistant_text)
+                    play_key = f"{sid}-t{session.turn_count}"
+                    self._sessions.store_audio(sid, play_key, audio)
+                    audio_b64 = base64.b64encode(audio).decode("ascii")
+                except SpeechProviderError as exc:
+                    tts_error = str(exc)
+                    _log.warning("TTS failed (%s); returning text only.", exc)
+                except Exception as exc:
+                    _log.warning("TTS failed (%s); returning text only.", exc)
+        return AssistantReply(
+            session_id=sid,
+            user_text=heard,
+            assistant_text=assistant_text,
+            assistant_audio_base64=audio_b64,
+            audio_play_key=play_key,
+            llm_model=runtime.resolved_llm_model(),
+            tts_error=tts_error,
+            heard_text=heard,
+            corrected_text=corrected if correct_with_llm else None,
+            tokens=session.tokens.snapshot(),
+        )
+
     async def handle_audio(
         self,
         audio_bytes: bytes,
@@ -174,6 +233,8 @@ class VoiceAssistant:
         tts_model: str | None = None,
         accompanying_text: str | None = None,
         review_hearing: bool = False,
+        correct_with_llm: bool = False,
+        agent_suggestion: bool = False,
     ) -> AssistantReply:
         from voice_assist.agent.pipeline import compose_user_message
 
@@ -189,12 +250,15 @@ class VoiceAssistant:
         transcript = await pipeline.transcribe(audio_bytes, mime_type=mime_type)
         heard = " ".join((transcript or "").split())
         best = heard
+        corrected = ""
         alternatives: list[str] = []
         correct_tokens = 0
         keep_heard = False
-        if review_hearing and heard:
+        use_correction = correct_with_llm or review_hearing
+        if use_correction and heard:
             correction = await correct_transcript(runtime, heard)
-            best = correction.corrected or heard
+            corrected = correction.corrected or heard
+            best = corrected
             correct_tokens = correction.tokens
             if best and not sentences_close(heard, best):
                 keep_heard = True
@@ -204,9 +268,13 @@ class VoiceAssistant:
                 sentence = " ".join(item.split())
                 if sentence and sentence not in alternatives and sentence != heard and sentence != best:
                     alternatives.append(sentence)
-        session.tokens.add(stt=pipeline.last_stt_tokens, correct=correct_tokens)
-        user_text = compose_user_message(best, accompanying_text)
-        if review_hearing and (alternatives or keep_heard):
+        session.tokens.add(
+            stt=pipeline.last_stt_tokens,
+            correct=correct_tokens + pipeline.last_cleanup_tokens,
+        )
+        shown = heard or best
+        user_text = compose_user_message(shown, accompanying_text)
+        if review_hearing and not correct_with_llm and (alternatives or keep_heard):
             note = (
                 "این پیشنهاد با حرف شما فرق دارد. همان جملهٔ شنیده‌شده انتخاب شده است."
                 if keep_heard
@@ -224,9 +292,11 @@ class VoiceAssistant:
                 tokens=session.tokens.snapshot(),
                 keep_heard=keep_heard,
             )
-        assistant_text = await agent.reply(user_text)
-        session.tokens.add(agent=agent.last_turn_tokens)
-        audio_out = await pipeline.synthesize(assistant_text)
+        assistant_text = ""
+        if agent_suggestion or review_hearing:
+            assistant_text = await agent.reply(compose_user_message(best, accompanying_text))
+            session.tokens.add(agent=agent.last_turn_tokens)
+        audio_out = await pipeline.synthesize(assistant_text) if assistant_text else None
         turn = TurnResult(
             user_text=user_text,
             assistant_text=assistant_text,
@@ -248,8 +318,8 @@ class VoiceAssistant:
             audio_play_key=play_key,
             llm_model=runtime.resolved_llm_model(),
             tts_error=pipeline.last_tts_error,
-            heard_text=heard if review_hearing else None,
-            corrected_text=best if review_hearing else None,
+            heard_text=heard,
+            corrected_text=corrected if use_correction else None,
             tokens=session.tokens.snapshot(),
         )
 

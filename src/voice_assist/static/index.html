@@ -205,6 +205,35 @@
       flex-direction: column;
       gap: .5rem;
     }
+    .apply-box {
+      margin-top: .5rem;
+      display: flex;
+      flex-wrap: wrap;
+      gap: .35rem .7rem;
+      align-items: center;
+      font-size: .75rem;
+      color: var(--muted);
+    }
+    .apply-box label {
+      display: inline-flex;
+      align-items: center;
+      gap: .3rem;
+      cursor: pointer;
+    }
+    .apply-box button { padding: .28rem .65rem; font-size: .75rem; }
+    .apply-box button.secondary { background: #374151; }
+    .stage {
+      margin-top: .35rem;
+      font-size: .82rem;
+      line-height: 1.45;
+      color: #dbeafe;
+    }
+    .stage.answer {
+      color: #d1fae5;
+      background: rgba(20, 83, 45, .35);
+      border-radius: 8px;
+      padding: .4rem .55rem;
+    }
     .row { display: flex; gap: .5rem; }
     #hear-voice[hidden] { display: none; }
     #input {
@@ -539,6 +568,7 @@
     let captureMute = null;
     let pcmChunks = [];
     let isCapturing = false;
+    let startRequested = false;
     let isPaused = false;
     let pausedMs = 0;
     let pauseStartedAt = 0;
@@ -621,11 +651,12 @@
 
     function updateTransport() {
       const recording = isCapturing && !isPaused;
+      const pending = startRequested && !isCapturing;
       const paused = isCapturing && isPaused;
-      recStartBtn.disabled = composerBusy || recording;
+      recStartBtn.disabled = composerBusy || recording || pending;
       recPauseBtn.disabled = composerBusy || !recording;
-      recStopBtn.disabled = composerBusy || !isCapturing;
-      recStartBtn.classList.toggle("live", recording);
+      recStopBtn.disabled = composerBusy || !(isCapturing || pending);
+      recStartBtn.classList.toggle("live", recording || pending);
       const startLabel = paused ? "ادامه" : "شروع";
       recStartLabel.textContent = startLabel;
       recStartBtn.title = paused ? "ادامه ضبط" : "شروع ضبط";
@@ -641,6 +672,7 @@
     }
 
     function closeVoiceMode() {
+      startRequested = false;
       isCapturing = false;
       isPaused = false;
       pcmChunks = [];
@@ -759,7 +791,7 @@
     }
 
     function highPassVoice(input, sampleRate) {
-      const r = Math.exp((-2 * Math.PI * 100) / sampleRate);
+      const r = Math.exp((-2 * Math.PI * 80) / sampleRate);
       const out = new Float32Array(input.length);
       let prevX = 0;
       let prevY = 0;
@@ -1424,6 +1456,237 @@
       }
     }
 
+    function showVoiceStages(bubble, data, typed) {
+      const raw = (data.heard_text || data.user_text || "").trim();
+      showTranscript(bubble, raw, typed);
+      const corrected = (data.corrected_text || "").trim();
+      if (!corrected) return;
+      const line = document.createElement("div");
+      line.className = "stage";
+      line.textContent = "اصلاح مدل: " + corrected;
+      bubble.querySelector(".body")?.appendChild(line);
+    }
+
+    function currentChatText(bubble) {
+      const stages = bubble.querySelectorAll(".stage");
+      for (let i = stages.length - 1; i >= 0; i--) {
+        const text = stages[i].textContent || "";
+        if (text.startsWith("اصلاح مدل:")) return text.slice("اصلاح مدل:".length).trim();
+      }
+      return (bubble.dataset.spoken || bubble.querySelector(".transcript")?.textContent || "").trim();
+    }
+
+    function attachApplyBox(bubble, raw) {
+      const spoken = (raw || "").trim();
+      const body = bubble.querySelector(".body");
+      if (!spoken || !body || body.querySelector(".apply-box")) return;
+      bubble.dataset.spoken = spoken;
+      const box = document.createElement("div");
+      box.className = "apply-box";
+      const correctLabel = document.createElement("label");
+      const correctInput = document.createElement("input");
+      correctInput.type = "checkbox";
+      correctLabel.append(correctInput, document.createTextNode(" اصلاح با مدل"));
+      const suggestLabel = document.createElement("label");
+      const suggestInput = document.createElement("input");
+      suggestInput.type = "checkbox";
+      suggestLabel.append(suggestInput, document.createTextNode(" پیشنهاد عامل"));
+      const applyBtn = document.createElement("button");
+      applyBtn.type = "button";
+      applyBtn.textContent = "اعمال";
+      applyBtn.disabled = true;
+      const refreshBtn = document.createElement("button");
+      refreshBtn.type = "button";
+      refreshBtn.className = "secondary";
+      refreshBtn.textContent = "استخراج دوباره";
+      refreshBtn.disabled = !bubble.querySelector("audio");
+      const sendBtnChat = document.createElement("button");
+      sendBtnChat.type = "button";
+      sendBtnChat.textContent = "ارسال به گفتگو";
+      const syncBtn = () => {
+        applyBtn.disabled = !correctInput.checked && !suggestInput.checked;
+      };
+      correctInput.addEventListener("change", syncBtn);
+      suggestInput.addEventListener("change", syncBtn);
+      applyBtn.addEventListener("click", () => applyChoices(bubble, box, correctInput, suggestInput, applyBtn));
+      refreshBtn.addEventListener("click", () => refreshExtract(bubble, refreshBtn));
+      sendBtnChat.addEventListener("click", () => sendResultToChat(bubble, sendBtnChat));
+      box.append(correctLabel, suggestLabel, applyBtn, refreshBtn, sendBtnChat);
+      body.appendChild(box);
+    }
+
+    async function refreshExtract(bubble, btn) {
+      const audio = bubble.querySelector("audio");
+      if (!audio?.src) return;
+      const previous = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = "در حال استخراج…";
+      try {
+        const clip = await fetch(audio.src).then((res) => res.blob());
+        const selection = voiceSelection();
+        const fd = new FormData();
+        fd.append("file", new File([clip], "recording.wav", { type: clip.type || "audio/wav" }));
+        fd.append("session_id", sessionId);
+        fd.append("provider", selection.provider);
+        fd.append("llm_model", selection.llm_model);
+        fd.append("stt_model", sttModelEl.value);
+        fd.append("tts_model", ttsModelEl.value);
+        const res = await fetch("/v1/voice", { method: "POST", body: fd });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw errorDetail(data, res);
+        showTokenUse(data.tokens);
+        const raw = (data.heard_text || data.user_text || "").trim();
+        const node = bubble.querySelector(".transcript");
+        if (node) node.textContent = raw;
+        bubble.dataset.spoken = raw;
+        bubble.querySelectorAll(".stage").forEach((line) => line.remove());
+        bubble.querySelector(".apply-box")?.remove();
+        attachApplyBox(bubble, raw);
+      } catch (err) {
+        btn.disabled = false;
+        btn.textContent = previous;
+        appendMessage("bot", "خطا: " + err.message, "سیستم");
+      }
+    }
+
+    function upsertStage(bubble, prefix, text, kind) {
+      const body = bubble.querySelector(".body");
+      if (!body) return;
+      let line = [...body.querySelectorAll(".stage")].find((el) => (el.textContent || "").startsWith(prefix));
+      if (!line) {
+        line = document.createElement("div");
+        line.className = "stage" + (kind ? " " + kind : "");
+        const box = body.querySelector(".apply-box");
+        if (box) box.insertAdjacentElement("beforebegin", line);
+        else body.appendChild(line);
+      }
+      if (kind) line.classList.add(kind);
+      line.textContent = prefix + text;
+    }
+
+    async function sendResultToChat(bubble, btn) {
+      const text = currentChatText(bubble);
+      if (!text) return;
+      const previous = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = "در حال ارسال…";
+      const selection = voiceSelection();
+      try {
+        if (bubble.dataset.chatSent) {
+          btn.textContent = previous;
+          btn.disabled = false;
+          return;
+        }
+        appendMessage("user", text, "ارسال به گفتگو");
+        if (bubble.dataset.agentReply) {
+          appendMessage("bot", bubble.dataset.agentReply, bubble.dataset.agentMeta || "پیشنهاد عامل");
+          if (bubble.dataset.agentTtsError) appendMessage("bot", bubble.dataset.agentTtsError, "متن به صدا");
+          if (bubble.dataset.agentAudio) playAudioBase64(bubble.dataset.agentAudio);
+          btn.textContent = previous;
+          btn.disabled = false;
+          return;
+        }
+        const res = await fetch("/v1/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            message: text,
+            session_id: sessionId,
+            provider: selection.provider,
+            llm_model: selection.llm_model,
+            stt_model: sttModelEl.value,
+            tts_model: ttsModelEl.value,
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw errorDetail(data, res);
+        showTokenUse(data.tokens);
+        if (data.assistant_text) {
+          appendMessage("bot", data.assistant_text, (data.provider || selection.provider) + " · " + (data.llm_model || selection.llm_model));
+        }
+        if (data.tts_error) appendMessage("bot", data.tts_error, "متن به صدا");
+        if (data.assistant_audio_base64) playAudioBase64(data.assistant_audio_base64);
+        btn.textContent = previous;
+        btn.disabled = false;
+      } catch (err) {
+        btn.textContent = previous;
+        btn.disabled = false;
+        appendMessage("bot", "خطا: " + err.message, "سیستم");
+      }
+    }
+
+    async function applyChoices(bubble, box, correctInput, suggestInput, applyBtn) {
+      const spoken = (bubble.dataset.spoken || "").trim();
+      const wantCorrect = correctInput.checked;
+      const wantSuggest = suggestInput.checked;
+      if (!spoken || (!wantCorrect && !wantSuggest)) return;
+      applyBtn.disabled = true;
+      applyBtn.textContent = "در حال اعمال…";
+      const selection = voiceSelection();
+      try {
+        let messageForChat = spoken;
+        if (wantCorrect) {
+          const res = await fetch("/v1/refine", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              message: spoken,
+              session_id: sessionId,
+              provider: selection.provider,
+              llm_model: selection.llm_model,
+              stt_model: sttModelEl.value,
+              tts_model: ttsModelEl.value,
+              correct_with_llm: true,
+              agent_suggestion: false,
+            }),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) throw errorDetail(data, res);
+          showTokenUse(data.tokens);
+          if (data.corrected_text) {
+            upsertStage(bubble, "اصلاح مدل: ", data.corrected_text);
+            messageForChat = data.corrected_text;
+          }
+        }
+        if (wantSuggest) {
+          const res = await fetch("/v1/chat", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              message: messageForChat,
+              session_id: sessionId,
+              provider: selection.provider,
+              llm_model: selection.llm_model,
+              stt_model: sttModelEl.value,
+              tts_model: ttsModelEl.value,
+            }),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) throw errorDetail(data, res);
+          showTokenUse(data.tokens);
+          const reply = (data.assistant_text || "").trim();
+          if (reply) {
+            const meta = (data.provider || selection.provider) + " · " + (data.llm_model || selection.llm_model);
+            upsertStage(bubble, "پاسخ: ", reply, "answer");
+            appendMessage("bot", reply, meta);
+            if (data.tts_error) appendMessage("bot", data.tts_error, "متن به صدا");
+            if (data.assistant_audio_base64) playAudioBase64(data.assistant_audio_base64);
+            bubble.dataset.agentReply = reply;
+            bubble.dataset.agentMeta = meta;
+            bubble.dataset.agentTtsError = data.tts_error || "";
+            bubble.dataset.agentAudio = data.assistant_audio_base64 || "";
+            bubble.dataset.chatSent = "1";
+          }
+        }
+        applyBtn.textContent = "اعمال";
+        applyBtn.disabled = !correctInput.checked && !suggestInput.checked;
+      } catch (err) {
+        applyBtn.textContent = "اعمال";
+        applyBtn.disabled = false;
+        appendMessage("bot", "خطا: " + err.message, "سیستم");
+      }
+    }
+
     function voiceSelection() {
       // OpenAI STT has no credits; other choices (including NVIDIA) stay as selected.
       if (providerEl.value === "openai" && providerCatalog.gemini?.configured) {
@@ -1499,7 +1762,8 @@
           data = await res.json().catch(() => ({}));
           if (!res.ok) throw errorDetail(data, res);
           showTokenUse(data.tokens);
-          showTranscript(bubble, data.corrected_text || data.user_text, message, data.heard_text);
+          showVoiceStages(bubble, data, message);
+          attachApplyBox(bubble, (data.heard_text || data.user_text || "").trim());
           const meta = bubble.querySelector(".meta");
           if (meta) {
             const sttName = sttModelEl.selectedOptions[0]?.textContent || "STT";
@@ -1508,13 +1772,6 @@
           }
           if (data.needs_clarification && data.suggestions && data.suggestions.length) {
             showHearingFix(bubble, data);
-            if (data.assistant_text) {
-              appendMessage(
-                "bot",
-                data.assistant_text,
-                (data.provider || selection.provider) + " · " + (data.llm_model || selection.llm_model)
-              );
-            }
             return;
           }
         } else {
@@ -1535,7 +1792,10 @@
           showTokenUse(data.tokens);
           bubble.querySelector(".msg-loading")?.remove();
         }
-        appendMessage("bot", data.assistant_text, (data.provider || provider) + " · " + (data.llm_model || llm_model));
+        if (data.assistant_text) {
+          const who = data.provider || provider;
+          appendMessage("bot", data.assistant_text, who + " · " + (data.llm_model || llm_model));
+        }
         if (data.tts_error) appendMessage("bot", data.tts_error, "متن به صدا");
         if (data.assistant_audio_base64) playAudioBase64(data.assistant_audio_base64);
       } catch (err) {
@@ -1690,8 +1950,9 @@
           else if (!isCapturing) pushPreRoll(raw);
         };
         micReady = true;
-        preRoll = [];
         startVizLoop();
+        if (startRequested) beginTake();
+        else preRoll = [];
       })();
       try {
         await armPromise;
@@ -1701,6 +1962,8 @@
     }
 
     function beginTake() {
+      startRequested = false;
+      if (captureCtx && captureCtx.state === "suspended") captureCtx.resume();
       const rolled = preRoll.splice(0, preRoll.length);
       const preSamples = rolled.reduce((count, chunk) => count + chunk.length, 0);
       const sampleRate = captureCtx?.sampleRate || 48000;
@@ -1720,17 +1983,26 @@
     }
 
     async function startRecording() {
-      if (isCapturing) return;
+      if (isCapturing || startRequested) return;
       openVoiceMode();
       clearPreview();
-      if (!micReady) {
-        voiceStatus.textContent = "در حال آماده‌سازی میکروفون…";
-        await armMicrophone();
+      if (micReady && captureCtx && mediaStream) {
+        beginTake();
+        return;
       }
+      startRequested = true;
+      recordStartedAt = Date.now();
+      voiceStatus.classList.add("recording");
+      voiceStatus.classList.remove("weak");
+      voiceStatus.textContent = "در حال ضبط…";
+      updateTransport();
+      await armMicrophone();
+      if (!startRequested && !isCapturing) return;
       if (!micReady || !captureCtx) {
+        startRequested = false;
         throw new Error("میکروفون آماده نشد.");
       }
-      beginTake();
+      if (!isCapturing) beginTake();
     }
 
     function pauseRecording() {
@@ -1752,7 +2024,14 @@
     }
 
     function stopRecording() {
-      if (!isCapturing) return;
+      if (!isCapturing && !startRequested) return;
+      if (!isCapturing) {
+        startRequested = false;
+        voiceStatus.classList.remove("recording");
+        voiceStatus.textContent = "ضبط لغو شد.";
+        updateTransport();
+        return;
+      }
       if (isPaused) pausedMs += Date.now() - pauseStartedAt;
       isPaused = false;
       isCapturing = false;
@@ -1794,21 +2073,27 @@
         });
     });
 
-    recStartBtn.addEventListener("click", async () => {
+    recStartBtn.addEventListener("click", () => {
       if (recStartBtn.disabled) return;
       if (isCapturing && isPaused) {
         resumeRecording();
         return;
       }
-      try {
-        await startRecording();
-      } catch (err) {
+      if (micReady && captureCtx && mediaStream && !isCapturing) {
+        openVoiceMode();
+        clearPreview();
+        if (captureCtx.state === "suspended") captureCtx.resume();
+        beginTake();
+        return;
+      }
+      startRecording().catch((err) => {
+        startRequested = false;
         teardownCaptureGraph();
         resetMicButton();
         voiceStatus.textContent = "خطا: " + err.message;
         syncAttach();
         alert("دسترسی میکروفون لازم است: " + err.message);
-      }
+      });
     });
 
     recPauseBtn.addEventListener("click", pauseRecording);

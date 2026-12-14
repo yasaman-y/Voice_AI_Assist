@@ -31,6 +31,32 @@ def _read_soundfile(audio_bytes: bytes) -> tuple[np.ndarray, int]:
     return array, int(rate)
 
 
+def resample(samples: np.ndarray, src_sr: int, dst_sr: int) -> np.ndarray:
+    """Convert to the rate speech models expect. Prefers a band-limited resample."""
+    audio = np.asarray(samples, dtype=np.float32)
+    if src_sr == dst_sr or audio.size == 0:
+        return audio
+    try:
+        from math import gcd
+
+        import scipy.signal
+
+        divisor = gcd(int(src_sr), int(dst_sr))
+        converted = scipy.signal.resample_poly(audio, int(dst_sr) // divisor, int(src_sr) // divisor)
+        return np.asarray(converted, dtype=np.float32)
+    except Exception:
+        source = audio
+        if dst_sr < src_sr:
+            window = max(1, int(round(src_sr / dst_sr)))
+            if window > 1:
+                kernel = np.ones(window, dtype=np.float32) / window
+                source = np.convolve(source, kernel, mode="same")
+        count = max(1, int(round(len(audio) * float(dst_sr) / float(src_sr))))
+        old_x = np.linspace(0.0, 1.0, num=len(source), endpoint=False)
+        new_x = np.linspace(0.0, 1.0, num=count, endpoint=False)
+        return np.interp(new_x, old_x, source).astype(np.float32)
+
+
 def load_mono_float(audio_bytes: bytes, mime_type: str, target_sr: int = 16000) -> np.ndarray:
     mime = (mime_type or "").split(";")[0].strip().lower()
     if mime in {"audio/wav", "audio/x-wav", "audio/wave"} or audio_bytes[:4] == b"RIFF":
@@ -42,13 +68,7 @@ def load_mono_float(audio_bytes: bytes, mime_type: str, target_sr: int = 16000) 
             raise ValueError(
                 "Open-weight models need WAV or FLAC. The browser recorder already sends WAV."
             ) from exc
-    if rate != target_sr and len(samples):
-        duration = len(samples) / float(rate)
-        count = max(1, int(duration * target_sr))
-        old_x = np.linspace(0.0, 1.0, num=len(samples), endpoint=False)
-        new_x = np.linspace(0.0, 1.0, num=count, endpoint=False)
-        samples = np.interp(new_x, old_x, samples).astype(np.float32)
-    return samples
+    return resample(samples, rate, target_sr)
 
 
 def write_wav(path: str, samples: np.ndarray, sample_rate: int = 16000) -> None:

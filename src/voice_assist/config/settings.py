@@ -75,6 +75,17 @@ class Settings(BaseSettings):
     speech_tts_family: str = ""
     speech_tts_voice: str = ""
 
+    # Transcription accuracy. 1.0 keeps normal speech; unusually fast speech may drop to 0.87.
+    stt_tempo: float = 1.0
+    stt_slow_fast_speech: bool = True
+    stt_denoise: bool = True
+    stt_strip_music: bool = True
+    stt_target_lufs: float = -16.0
+    stt_llm_cleanup: bool = True
+    stt_initial_prompt: str = (
+        "رزرو، نوبت، مشتری، سفارش، ساعت، تاریخ، نام، شماره تلفن. می‌خواهم یک وقت رزرو کنم."
+    )
+
     deepgram_api_key: str = ""
     assemblyai_api_key: str = ""
     speechmatics_api_key: str = ""
@@ -120,6 +131,13 @@ class Settings(BaseSettings):
         if self.llm_provider == "openrouter":
             return self.openrouter_model
         return self.openai_model
+
+    def resolved_stt_language(self) -> str:
+        """Whisper language code. Empty means the provider may detect it."""
+        raw = (self.speech_language or "fa").strip()
+        if raw.lower() in {"auto", "detect", "none"}:
+            return ""
+        return raw.split("-")[0].split("_")[0]
 
     def resolved_stt_model(self) -> str:
         if self.speech_stt_model and self.speech_stt_backend in {"openai", "groq", "gemini"}:

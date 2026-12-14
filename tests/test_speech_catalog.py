@@ -64,7 +64,9 @@ def test_apply_speech_models_switches_backends():
     assert runtime.resolved_speech_tts_backend() == "elevenlabs"
     assert runtime.speech_tts_model == "eleven_v4"
     assert runtime.speech_output_enabled() is True
-    assert ProviderRegistry(runtime).create_stt().__class__.__name__ == "CloudSpeechToText"
+    prepared = ProviderRegistry(runtime).create_stt()
+    assert prepared.__class__.__name__ == "PreparedSTT"
+    assert prepared._inner.__class__.__name__ == "CloudSpeechToText"
     assert ProviderRegistry(runtime).create_tts().__class__.__name__ == "CloudTextToSpeech"
 
 
@@ -72,7 +74,9 @@ def test_open_weights_use_local_backends():
     runtime = apply_speech_models(Settings(), "local:buzzasr-persian", "local:mms-tts-fas")
     assert runtime.speech_stt_model == "BuzzASR/persian"
     assert runtime.speech_output_enabled() is True
-    assert ProviderRegistry(runtime).create_stt().__class__.__name__ == "OpenWeightsSTT"
+    prepared = ProviderRegistry(runtime).create_stt()
+    assert prepared.__class__.__name__ == "PreparedSTT"
+    assert prepared._inner.__class__.__name__ == "OpenWeightsSTT"
     assert ProviderRegistry(runtime).create_tts().__class__.__name__ == "OpenWeightsTTS"
 
 

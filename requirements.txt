@@ -26,6 +26,14 @@ ipykernel>=6.29.0
 pytest>=8.0.0
 pytest-asyncio>=0.23.0
 
+# Optional accuracy extras. The app uses them automatically when they are installed.
+# hazm
+# silero-vad
+# deepfilternet
+# pyrnnoise
+# demucs
+# scipy
+
 # Optional (uncomment when you reach those notebooks)
 # elevenlabs>=1.0.0
 # twilio>=9.0.0

@@ -14,10 +14,18 @@ class GeminiSTT:
         from google.genai import types
 
         client = genai.Client(api_key=self._settings.gemini_api_key)
-        prompt = (
-            "Transcribe the speech in this audio exactly. "
-            "The speaker may use Persian (Farsi) or English. Return only the transcript."
-        )
+        language = self._settings.resolved_stt_language()
+        if language in {"", "fa", "fas", "per", "pes"}:
+            prompt = (
+                "این صدا را فقط به فارسی رونویسی کن. زبان را عربی یا اردو تشخیص نده. "
+                "واژه‌های انگلیسی داخل جمله را با حروف انگلیسی نگه دار. "
+                "فقط متن گفته‌شده را برگردان."
+            )
+        else:
+            prompt = f"Transcribe this audio exactly in '{language}'. Return only the transcript."
+        hint = (self._settings.stt_initial_prompt or "").strip()
+        if hint and language in {"", "fa", "fas", "per", "pes"}:
+            prompt += "\nواژه‌هایی که ممکن است شنیده شوند: " + hint
         mime = mime_type.split(";")[0].strip().lower() or "audio/wav"
         if mime in ("application/octet-stream", "binary/octet-stream"):
             mime = "audio/wav"

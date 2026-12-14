@@ -18,9 +18,12 @@ class OpenAIWhisperSTT:
             "model": self._settings.resolved_stt_model(),
             "file": file_tuple,
         }
-        language = self._settings.speech_language.strip()
+        language = self._settings.resolved_stt_language()
         if language:
-            kwargs["language"] = language.split("-")[0]
+            kwargs["language"] = language
+        prompt = (self._settings.stt_initial_prompt or "").strip()
+        if prompt:
+            kwargs["prompt"] = prompt
         response = await self._client.audio.transcriptions.create(**kwargs)
         self.last_tokens = chat_total_tokens(response)
         return response.text.strip()

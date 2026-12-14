@@ -35,6 +35,17 @@ class ProviderConfig(BaseModel):
     tts_label: str = ""
 
 
+class RefineRequest(BaseModel):
+    message: str = Field(min_length=1)
+    session_id: str | None = None
+    provider: AiProviderChoice | None = None
+    llm_model: str | None = None
+    stt_model: str | None = None
+    tts_model: str | None = None
+    correct_with_llm: bool = False
+    agent_suggestion: bool = False
+
+
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1)
     session_id: str | None = None

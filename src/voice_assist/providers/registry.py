@@ -7,6 +7,7 @@ from voice_assist.stt.cloud import CloudSpeechToText
 from voice_assist.stt.gemini_stt import GeminiSTT
 from voice_assist.stt.openai_whisper import OpenAIWhisperSTT
 from voice_assist.stt.open_weights import OpenWeightsSTT
+from voice_assist.stt.prepared import PreparedSTT
 from voice_assist.tts.base import TextToSpeechProvider
 from voice_assist.tts.cloud import CloudTextToSpeech
 from voice_assist.tts.gemini_tts import GeminiTTS
@@ -29,14 +30,16 @@ class ProviderRegistry:
     def create_stt(self) -> SpeechToTextProvider:
         backend = self.settings.resolved_speech_stt_backend()
         if backend == "local":
-            return OpenWeightsSTT(self.settings)
-        if backend == "gemini":
-            return GeminiSTT(self.settings)
-        if backend in _CLOUD_STT:
-            return CloudSpeechToText(self.settings)
-        client = build_stt_client(self.settings)
-        assert client is not None
-        return OpenAIWhisperSTT(self.settings, client)
+            inner = OpenWeightsSTT(self.settings)
+        elif backend == "gemini":
+            inner = GeminiSTT(self.settings)
+        elif backend in _CLOUD_STT:
+            inner = CloudSpeechToText(self.settings)
+        else:
+            client = build_stt_client(self.settings)
+            assert client is not None
+            inner = OpenAIWhisperSTT(self.settings, client)
+        return PreparedSTT(inner, self.settings)
 
     def create_tts(self) -> TextToSpeechProvider:
         backend = self.settings.resolved_speech_tts_backend()
